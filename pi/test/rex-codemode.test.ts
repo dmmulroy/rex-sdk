@@ -540,6 +540,45 @@ describe("rex codemode tools", () => {
     expect(exit.structuredContent).toEqual({ timedOut: false, exit: { exitCode: 0, error: null } });
   });
 
+  test("a block reference resolves to the session that holds the block", async () => {
+    const terminal = startRexTestTerminal(server, { sessionId, blockId: shellBlockId });
+    const written = await callTool(tools.tools, "rex_terminals_writeLine", {
+      sessionId: `block:${uuid}`,
+      blockId: shellBlockId,
+      text: "ls",
+    });
+    // The reference went through target.resolve, and the call itself used the resolved session.
+    expect(server.requestsFor("target.resolve").at(-1)?.payload).toEqual({
+      kinds: ["block"],
+      queries: [`block:${uuid}`],
+    });
+    expect(fieldOf(written.structuredContent, "markId")).toMatch(/^mark-\d+$/);
+    expect(terminal).toBeDefined();
+  });
+
+  test("a block reference that no longer resolves fails instead of typing somewhere else", async () => {
+    const before = server.requestsFor("block.method").length;
+    const previous = server.requestsFor("target.resolve").length;
+    server.handle("target.resolve", () => Effect.succeed({ results: [] }));
+    try {
+      const error = await rejection(
+        callTool(tools.tools, "rex_terminals_writeLine", {
+          sessionId: `block:${uuid}`,
+          blockId: shellBlockId,
+          text: "rm -rf build",
+        }),
+      );
+      expect(error.tag).toBe("RexUnresolvedBlockError");
+      // Nothing was typed: the failed resolution suppresses the call instead of falling back.
+      expect(server.requestsFor("block.method").length).toBe(before);
+      expect(server.requestsFor("target.resolve").length).toBeGreaterThan(previous);
+    } finally {
+      // Restore only this method: re-registering everything would clobber the scripted terminals.
+      const documented = exampleFor.get("target.resolve")?.response_example;
+      server.handle("target.resolve", () => Effect.succeed(concrete(documented)));
+    }
+  });
+
   test("writeLine returns a mark; waitForOutput since it matches only what the command printed", async () => {
     const shell = { sessionId, blockId: shellBlockId };
     const terminal = startRexTestTerminal(server, shell, { content: "$ pnpm test\npassed\n$ " });

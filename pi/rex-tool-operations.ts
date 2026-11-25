@@ -5,7 +5,7 @@
  * operation is deferred: none is listed in the codemode description, and scripts find them
  * through `rex_search`. {@link rexToolExclusions} names every SDK operation left out, and why.
  */
-import { Array as Arr, Effect, Schema } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 import type { ToolAnnotations } from "@earendil-works/pi-coding-agent";
 import {
   AnchorId,
@@ -78,6 +78,40 @@ function withoutUndefined(params: { readonly [key: string]: unknown }): {
   return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined));
 }
 
+/** A `block:` reference that no longer resolves to a session. */
+class RexUnresolvedBlockError extends Error {
+  readonly _tag = "RexUnresolvedBlockError";
+  readonly blockId: string;
+
+  constructor(blockId: string) {
+    super(`${blockId} is not attached to any session`);
+    this.name = "RexUnresolvedBlockError";
+    this.blockId = blockId;
+  }
+}
+
+/**
+ * A caller may name a block where a session is expected. Resolve it before the fields are
+ * validated, so the rest of the layer keeps working in session ids. A block that resolves to
+ * nothing fails the call: falling back to the ambient session would type into a pane the caller
+ * never named. `target.resolve` is the same method `targets_sessionForBlock` wraps.
+ */
+function withResolvedSession(
+  rex: IRexSdk,
+  params: { readonly [key: string]: unknown },
+): Effect.Effect<{ readonly [key: string]: unknown }, RexUnresolvedBlockError | RexOperationError> {
+  const ref = params.sessionId;
+  if (typeof ref !== "string" || !ref.startsWith("block:")) return Effect.succeed(params);
+  return rex.targets.sessionForBlock(BlockId.make(ref)).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new RexUnresolvedBlockError(ref)),
+        onSome: (sessionId) => Effect.succeed({ ...params, sessionId }),
+      }),
+    ),
+  );
+}
+
 /** An operation whose parameters are all named fields. */
 function operation<const Fields extends Schema.Struct.Fields>(
   spec: RexToolOperationBase & {
@@ -100,7 +134,9 @@ function operation<const Fields extends Schema.Struct.Fields>(
     input: undefined,
     output: spec.output,
     program: (rex, params, options, marks) =>
-      Effect.flatMap(decodeFields(params), (fields) => spec.run(rex, fields, options, marks)),
+      Effect.flatMap(withResolvedSession(rex, params), (resolved) =>
+        Effect.flatMap(decodeFields(resolved), (fields) => spec.run(rex, fields, options, marks)),
+      ),
   };
 }
 
@@ -129,10 +165,11 @@ function inputOperation<const Fields extends Schema.Struct.Fields, Input extends
     output: spec.output,
     program: (rex, params, options) =>
       Effect.gen(function* () {
-        const fields = yield* decodeFields(params);
+        const resolved = yield* withResolvedSession(rex, params);
+        const fields = yield* decodeFields(resolved);
         // The input ignores keys it doesn't declare. A field that overrides an input key, such as
         // a typed layout over the wire's untyped one, still satisfies the input's own schema.
-        const input = yield* decodeInput(withoutUndefined(params));
+        const input = yield* decodeInput(withoutUndefined(resolved));
         return yield* spec.run(rex, fields, input, options);
       }),
   };
@@ -181,8 +218,16 @@ function noInputMethod<Method extends RexWireMethod>(spec: {
   });
 }
 
-/** The fields that name a block for a block method. */
-const blockTarget = { sessionId: SessionId, blockId: BlockId };
+/**
+ * The fields that name a block for a block method. `sessionId` also accepts `block:<uuid>`:
+ * {@link withResolvedSession} turns it into the session that holds the block.
+ */
+const blockTarget = {
+  sessionId: SessionId.annotate({
+    description: "session:<uuid>, or block:<uuid> to use the session that holds that block",
+  }),
+  blockId: BlockId,
+};
 
 /** A block method: `sessionId` and `blockId` beside the method's own arguments. */
 function blockMethod<Method extends RexBlockMethod>(spec: {
