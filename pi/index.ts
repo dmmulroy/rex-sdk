@@ -38,7 +38,18 @@ export interface RexCodemodeTool {
   readonly call: (params: unknown, signal?: AbortSignal) => Promise<AgentToolResult<undefined>>;
 }
 
-const loadRexToolExecution = () => import("./rex-tool-execution.ts");
+let rexToolExecution: Promise<typeof import("./rex-tool-execution.ts")> | undefined;
+
+/**
+ * Imports the SDK half once and shares the promise. pi loads extensions with jiti, which resolves
+ * an `import()` of a module that is still loading to its unfinished exports instead of waiting.
+ */
+const loadRexToolExecution = () =>
+  (rexToolExecution ??= import("./rex-tool-execution.ts").catch((error: unknown) => {
+    // A failed import is not cached: the next call tries again.
+    rexToolExecution = undefined;
+    throw error;
+  }));
 
 /**
  * The SDK runtime the Rex tools share. The SDK and the runtime load on the first `get()`, which

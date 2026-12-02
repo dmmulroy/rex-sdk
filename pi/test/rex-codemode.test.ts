@@ -8,8 +8,9 @@ import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import { createJiti } from "jiti";
 import type { TSchema } from "typebox";
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import {
   BlockId,
   RexSdk,
@@ -34,6 +35,7 @@ import {
   shouldRegisterRexTools,
   type RexCodemodeTool,
 } from "../index.ts";
+import type * as RexCodemodeExtension from "../index.ts";
 import { rexToolExclusions, rexToolOperations } from "../rex-tool-operations.ts";
 import { RexToolError } from "../rex-tool-runtime.ts";
 import { encodeRexToolResult } from "../rex-tool-schemas.ts";
@@ -609,6 +611,29 @@ describe("rex codemode tools", () => {
     const started = Date.now();
     expect((await rejection(call)).tag).toBe("Interrupted");
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  test("the first call succeeds when pi's loader, jiti, loads the extension", async () => {
+    // jiti resolves an `import()` of a module that is still loading to its unfinished exports. A
+    // first call that imported the SDK half twice at once failed with "Cannot read properties of
+    // undefined (reading 'RexToolRuntime')".
+    vi.stubEnv("REX_SERVER", server.socketPath);
+    const jiti = createJiti(import.meta.url, { moduleCache: false });
+    const extension = await jiti.import<typeof RexCodemodeExtension>(
+      join(import.meta.dirname, "../index.ts"),
+    );
+    const loaded = extension.registerRexCodemodeTools(
+      { registerTool: () => undefined, on: () => undefined },
+      { here },
+    );
+    try {
+      const result = await callTool(loaded.tools, "rex_server_status", {});
+      expect(result.structuredContent).not.toBeUndefined();
+      expect(server.violations()).toEqual([]);
+    } finally {
+      await loaded.runtime.dispose();
+      vi.unstubAllEnvs();
+    }
   });
 });
 
