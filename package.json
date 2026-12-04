@@ -20,8 +20,8 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "generate": "node scripts/generate-wire-schemas.ts",
-    "check:generated": "node scripts/generate-wire-schemas.ts --check",
+    "generate": "node scripts/generate-wire-schemas.ts && node scripts/generate-rex-tool-manifest.ts",
+    "check:generated": "node scripts/generate-wire-schemas.ts --check && node scripts/generate-rex-tool-manifest.ts --check",
     "fetch:rex-api": "node scripts/fetch-rex-api.ts",
     "build": "vp pack",
     "test:live": "REX_SDK_LIVE=1 vp test run src/rex-live.test.ts",

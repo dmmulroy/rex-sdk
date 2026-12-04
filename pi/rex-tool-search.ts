@@ -4,12 +4,7 @@
  * small declaration; scripts search here, read a signature with `describeTool(name)`, then call it.
  */
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { Effect, Option } from "effect";
 import type { TSchema } from "typebox";
-import type { SessionId } from "../src/rex-domain.ts";
-import { RexSdk } from "../src/rex-sdk.ts";
-import type { RexToolOperation } from "./rex-tool-operations.ts";
-import { encodeRexToolResult, type RexToolJson } from "./rex-tool-schemas.ts";
 
 export const REX_SEARCH_TOOL_NAME = "rex_search";
 
@@ -69,11 +64,18 @@ export interface RexSearchInput {
   readonly limit?: number | undefined;
 }
 
+/** Minimal tool metadata needed by `rex_search` so it can read the generated manifest. */
+export interface RexSearchableTool {
+  readonly name: string;
+  readonly description: string;
+  readonly annotations: { readonly destructiveHint?: boolean };
+}
+
 export const REX_SEARCH_DEFAULT_LIMIT = 8;
 
 /** SDK namespace of an operation: the first segment of its name, such as `terminals`. */
-function namespaceOf(operation: RexToolOperation): string {
-  return operation.name.split("_")[0] ?? operation.name;
+function namespaceOf(tool: RexSearchableTool): string {
+  return tool.name.split("_")[0] ?? tool.name;
 }
 
 /** Lowercase words of a tool name and description; camelCase and `_` split into words. */
@@ -85,11 +87,11 @@ function searchWordsOf(text: string): string[] {
     .filter((word) => word.length > 0);
 }
 
-function toSearchHit(operation: RexToolOperation): RexSearchHit {
+function toSearchHit(tool: RexSearchableTool): RexSearchHit {
   return {
-    name: `rex_${operation.name}`,
-    description: operation.description,
-    ...(operation.annotations.destructiveHint === true ? { destructive: true as const } : {}),
+    name: `rex_${tool.name}`,
+    description: tool.description,
+    ...(tool.annotations.destructiveHint === true ? { destructive: true as const } : {}),
   };
 }
 
@@ -99,7 +101,7 @@ function toSearchHit(operation: RexToolOperation): RexSearchHit {
  * query, a namespace lists its tools in table order; without either, returns the table of contents.
  */
 export function searchRexTools(
-  operations: readonly RexToolOperation[],
+  tools: readonly RexSearchableTool[],
   input: RexSearchInput = {},
   here: RexSearchHere = { sessionId: null, blockId: null },
 ): RexSearchResult {
@@ -107,41 +109,39 @@ export function searchRexTools(
   const namespace = input.namespace?.trim();
   if (queryWords.length === 0 && !namespace) {
     const counts = new Map<string, number>();
-    for (const operation of operations) {
-      counts.set(namespaceOf(operation), (counts.get(namespaceOf(operation)) ?? 0) + 1);
+    for (const tool of tools) {
+      counts.set(namespaceOf(tool), (counts.get(namespaceOf(tool)) ?? 0) + 1);
     }
     return {
       instructions: rexToolInstructions,
       here,
-      namespaces: [...counts].map(([name, tools]) => ({ name, tools })),
+      namespaces: [...counts].map(([name, count]) => ({ name, tools: count })),
     };
   }
 
   const inNamespace = namespace
-    ? operations.filter(
-        (operation) => operation.name === namespace || operation.name.startsWith(`${namespace}_`),
-      )
-    : operations;
+    ? tools.filter((tool) => tool.name === namespace || tool.name.startsWith(`${namespace}_`))
+    : tools;
   const matches = (words: string[], queryWord: string) =>
     words.some((word) => word.startsWith(queryWord));
   const ranked =
     queryWords.length === 0
       ? inNamespace
       : inNamespace
-          .map((operation, index) => {
-            const nameWords = searchWordsOf(operation.name);
-            const descriptionWords = searchWordsOf(operation.description);
+          .map((tool, index) => {
+            const nameWords = searchWordsOf(tool.name);
+            const descriptionWords = searchWordsOf(tool.description);
             const score = queryWords.reduce(
               (total, queryWord) =>
                 total +
                 (matches(nameWords, queryWord) ? 2 : matches(descriptionWords, queryWord) ? 1 : 0),
               0,
             );
-            return { operation, index, score };
+            return { tool, index, score };
           })
           .filter(({ score }) => score > 0)
           .sort((left, right) => right.score - left.score || left.index - right.index)
-          .map(({ operation }) => operation);
+          .map(({ tool }) => tool);
   const limit = input.limit ?? REX_SEARCH_DEFAULT_LIMIT;
   return { tools: ranked.slice(0, limit).map(toSearchHit), total: ranked.length };
 }
@@ -206,7 +206,7 @@ const rexSearchOutput = {
   ],
 };
 
-function readSearchInput(params: unknown): RexSearchInput {
+export function readSearchInput(params: unknown): RexSearchInput {
   if (typeof params !== "object" || params === null) return {};
   const read = (key: string) => Object.getOwnPropertyDescriptor(params, key)?.value;
   const query = read("query");
@@ -217,31 +217,6 @@ function readSearchInput(params: unknown): RexSearchInput {
     namespace: typeof namespace === "string" ? namespace : undefined,
     limit: typeof limit === "number" ? limit : undefined,
   };
-}
-
-/**
- * Runs `rex_search` on the SDK runtime. Only a table-of-contents call resolves a missing session
- * from its block. Resolution is best effort so discovery still works when the server is unavailable.
- */
-export function makeRexSearchProgram(
-  operations: readonly RexToolOperation[],
-  params: unknown,
-  here: RexSearchHere,
-): Effect.Effect<RexToolJson, unknown, RexSdk> {
-  return Effect.gen(function* () {
-    const result = searchRexTools(operations, readSearchInput(params), here);
-    if (!("here" in result) || here.sessionId !== null || here.blockId === null) {
-      return encodeRexToolResult(result);
-    }
-    const rex = yield* RexSdk;
-    const sessionId = yield* rex.targets
-      .sessionForBlock(rex.ids.block(here.blockId))
-      .pipe(Effect.catch(() => Effect.succeed(Option.none<SessionId>())));
-    return encodeRexToolResult({
-      ...result,
-      here: { ...result.here, sessionId: Option.getOrNull(sessionId) },
-    });
-  });
 }
 
 /** The listed tool's declaration; registration adds its namespace and `execute`. */

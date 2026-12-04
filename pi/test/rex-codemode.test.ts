@@ -31,10 +31,11 @@ import {
   rexHereFromEnv,
   rexToolNamespace,
   shouldRegisterRexTools,
+  type LazyRexToolRuntime,
   type RexCodemodeTool,
 } from "../index.ts";
 import { rexToolExclusions, rexToolOperations } from "../rex-tool-operations.ts";
-import { RexToolError, type RexToolRuntime } from "../rex-tool-runtime.ts";
+import { RexToolError } from "../rex-tool-runtime.ts";
 import { encodeRexToolResult } from "../rex-tool-schemas.ts";
 import {
   REX_SEARCH_DEFAULT_LIMIT,
@@ -226,7 +227,7 @@ interface Registered {
   readonly tools: ReadonlyMap<string, RexCodemodeTool>;
   readonly registered: ReadonlyArray<ToolDefinition<TSchema, undefined>>;
   readonly shutdown: Array<() => unknown>;
-  readonly runtime: RexToolRuntime;
+  readonly runtime: LazyRexToolRuntime;
 }
 
 function register(socketPath: string, here: RexSearchHere = { sessionId, blockId }): Registered {
