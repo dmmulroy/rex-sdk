@@ -2,14 +2,15 @@
  * Calls every Rex codemode tool the way pi does (validate against the tool's parameter schema,
  * then execute) against the SDK's test server, never a live Rex server.
  */
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { discoverAndLoadExtensions, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import type { TSchema } from "typebox";
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import {
   BlockId,
   RexSdk,
@@ -631,6 +632,53 @@ test("a missing server rejects with the SDK's connection error, and the runtime 
     expect(error.tag).toMatch(/^RexConnection/);
   } finally {
     await runtime.dispose();
+  }
+});
+
+// Vitest's native-style `import()` hides jiti's behavior for overlapping imports, so this loads the
+// extension with pi's own loader.
+test("the first operation calls succeed, alone or overlapping, when pi's jiti loader loads the extension", async () => {
+  const scope = await Effect.runPromise(Scope.make());
+  const directory = mkdtempSync(join(tmpdir(), "rex-pi-loader-"));
+  try {
+    const server = await Effect.runPromise(startRexTestServer().pipe(Scope.provide(scope)));
+    handleEverything(server);
+    vi.stubEnv("PI_REX_CODEMODE", "1");
+    vi.stubEnv("REX_SERVER", server.socketPath);
+    for (const overlapping of [1, 3]) {
+      const { extensions, errors } = await discoverAndLoadExtensions(
+        [join(import.meta.dirname, "../index.ts")],
+        directory,
+        directory,
+      );
+      expect(errors).toEqual([]);
+      const extension = extensions[0];
+      const definition = extension?.tools.get("rex_sessions_list")?.definition;
+      if (extension === undefined || definition === undefined) {
+        throw new Error("rex_sessions_list is not registered");
+      }
+      const execute: unknown = Reflect.get(definition, "execute");
+      if (typeof execute !== "function") throw new Error("rex_sessions_list has no execute");
+      try {
+        const results: ReadonlyArray<unknown> = await Promise.all(
+          Array.from({ length: overlapping }, () =>
+            Reflect.apply(execute, definition, ["call-1", {}, undefined]),
+          ),
+        );
+        for (const result of results) {
+          expect(fieldOf(result, "structuredContent")).toBeDefined();
+        }
+      } finally {
+        for (const handler of extension.handlers.get("session_shutdown") ?? []) {
+          await Reflect.apply(handler, undefined, []);
+        }
+      }
+    }
+    expect(server.violations()).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true, force: true });
+    await Effect.runPromise(Scope.close(scope, Exit.void));
   }
 });
 

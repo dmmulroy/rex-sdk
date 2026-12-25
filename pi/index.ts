@@ -38,7 +38,21 @@ export interface RexCodemodeTool {
   readonly call: (params: unknown, signal?: AbortSignal) => Promise<AgentToolResult<undefined>>;
 }
 
-const loadRexToolExecution = () => import("./rex-tool-execution.ts");
+let rexToolExecution: Promise<typeof import("./rex-tool-execution.ts")> | undefined;
+
+/**
+ * Loads the SDK side of the extension once. Every caller must share this promise: pi loads
+ * extensions with jiti, which answers an `import()` that overlaps the module's first load with a
+ * half-evaluated module (native `import()` waits).
+ */
+function loadRexToolExecution() {
+  rexToolExecution ??= import("./rex-tool-execution.ts").catch((error: unknown) => {
+    // A failed import is not cached: the next call tries again.
+    rexToolExecution = undefined;
+    throw error;
+  });
+  return rexToolExecution;
+}
 
 /**
  * The SDK runtime the Rex tools share. The SDK and the runtime load on the first `get()`, which
@@ -53,14 +67,16 @@ export class LazyRexToolRuntime {
   }
 
   get(): Promise<RexToolRuntime> {
-    this.#runtime ??= loadRexToolExecution().then(
-      (execution) => new execution.RexToolRuntime(this.#makeLayer ?? execution.defaultRexSdkLayer),
-      (error: unknown) => {
-        // A failed import is not cached: the next call tries again.
+    this.#runtime ??= loadRexToolExecution()
+      .then(
+        (execution) =>
+          new execution.RexToolRuntime(this.#makeLayer ?? execution.defaultRexSdkLayer),
+      )
+      .catch((error: unknown) => {
+        // No failure is cached, from the import or the constructor: the next call tries again.
         this.#runtime = undefined;
         throw error;
-      },
-    );
+      });
     return this.#runtime;
   }
 
