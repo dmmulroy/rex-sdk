@@ -4,15 +4,15 @@
 
 An Effect-native TypeScript SDK for the [Rex](https://www.superlogical.com/rex/docs) server API,
 the Rex counterpart to `../herdr-sdk`: one yieldable `RexSdk` aggregate of namespace services
-(`server`, `sessions`, `windows`, `blocks`, `layers`, `terminals`, `tunnels`, `clients`,
+(`server`, `sessions`, `windows`, `blocks`, `layers`, `terminals`, `files`, `tunnels`, `clients`,
 `events`, `targets`, `hosts`, `creators`) over one shared control connection. It targets **Rex
-API revision 18** only.
+API revision 31** only.
 
 ## Start here
 
 - Read [architecture](docs/architecture.md) for layers, decisions, and the verification map.
 - The wire contract is the server snapshots in [schema/](schema/) and the protocol guide in
-  [docs/research/rex-api-revision-18.md](docs/research/rex-api-revision-18.md). They are
+  [docs/research/rex-api-revision-31.md](docs/research/rex-api-revision-31.md). They are
   authoritative over guesses or the public docs.
 - Apply [coding standards](docs/coding-standards.md) and [error guidance](docs/errors.md).
 - For an established pattern (service/Layer shape, schema boundaries, spans, fixtures), read
@@ -20,27 +20,27 @@ API revision 18** only.
 
 ## Where things live
 
-| Change                                 | Files                                                                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| A method's arguments or result         | Regenerate; never edit `src/generated/`                                                                                              |
-| How snapshots become codecs            | `scripts/generate-wire-schemas.ts`, then `vp run generate`                                                                           |
-| Server or session event shapes         | `schema/rex-events.json`, then `vp run generate`                                                                                     |
-| A namespace operation                  | `src/<namespace>-service.ts`, plus its row in `src/rex-contract-sweep.test.ts`                                                       |
-| Request encoding, attachment rules     | `src/rex-operation.ts`, `src/rex-attachments.ts`                                                                                     |
-| Connection, handshake, events plumbing | `src/rex-control.ts`, `src/rex-events.ts`                                                                                            |
-| Data connections, terminal streams     | `src/rex-data-connection.ts`, `src/rex-data-codec.ts`, `src/rex-terminal-stream.ts`                                                  |
-| Terminal text, marks, waits            | `src/rex-terminal-text.ts`, `src/rex-output-query.ts` (pure), `src/rex-terminal-activity.ts`, `src/rex-terminal-watch.ts`            |
-| Reading terminal text in parts         | `src/terminal-service.ts` (`read`, `readTail`); contract in `docs/research/rex-blob-read.md`                                         |
-| Byte streams, file transfers, forwards | `src/rex-bytes-stream.ts`, `src/rex-file-transfer.ts`, `src/rex-tunnel-forward.ts`; contract in `docs/research/rex-data-bytes-v1.md` |
-| Layout trees                           | `src/rex-layout.ts`                                                                                                                  |
-| Errors                                 | `src/rex-errors.ts`                                                                                                                  |
-| pi extension (codemode tools)          | `pi/` (`pi/README.md`); a new SDK operation needs a tool row or a `rexToolExclusions` entry, then `vp run generate`                  |
+| Change                                 | Files                                                                                                                                                       |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A method's arguments or result         | Regenerate; never edit `src/generated/`                                                                                                                     |
+| How snapshots become codecs            | `scripts/generate-wire-schemas.ts`, then `vp run generate`                                                                                                  |
+| Server or session event shapes         | `schema/rex-events.json`, then `vp run generate`                                                                                                            |
+| A namespace operation                  | `src/<namespace>-service.ts`, plus its row in `src/rex-contract-sweep.test.ts`                                                                              |
+| Request encoding, attachment rules     | `src/rex-operation.ts`, `src/rex-attachments.ts`                                                                                                            |
+| Connection, handshake, events plumbing | `src/rex-control.ts`, `src/rex-events.ts`                                                                                                                   |
+| Data connections, terminal streams     | `src/rex-data-connection.ts`, `src/rex-data-codec.ts`, `src/rex-terminal-stream.ts`                                                                         |
+| Terminal text, marks, waits            | `src/rex-terminal-text.ts`, `src/rex-output-query.ts` (pure), `src/rex-terminal-activity.ts`, `src/rex-terminal-watch.ts`                                   |
+| Reading terminal text in parts         | `src/terminal-service.ts` (`read`, `readTail`); contract in `docs/research/rex-blob-read.md`                                                                |
+| Byte streams, file transfers, forwards | `src/rex-bytes-stream.ts`, `src/rex-file-transfer.ts`, `src/file-service.ts`, `src/rex-tunnel-forward.ts`; contract in `docs/research/rex-data-bytes-v1.md` |
+| Layout trees                           | `src/rex-layout.ts`                                                                                                                                         |
+| Errors                                 | `src/rex-errors.ts`                                                                                                                                         |
+| pi extension (codemode tools)          | `pi/` (`pi/README.md`); a new SDK operation needs a tool row or a `rexToolExclusions` entry, then `vp run generate`                                         |
 
 ## Local rules
 
 - Parse public inputs at service boundaries; snake_case stays inside the generated codecs and
   `rex-operation.ts`.
-- Never log, trace, or persist `reconnect_token` values or data tickets.
+- Never log, trace, or persist `reconnect_token` values, data tickets, or pairing links.
 - Never retry or replay a request whose response was lost; surface `RexConnectionLost`.
 - Session-scoped operations attach through `RexAttachments`; callers never manage attachment.
 - Never fall back implicitly to `REX_SESSION`, `REX_BLOCK`, or `REX_CLIENT`.

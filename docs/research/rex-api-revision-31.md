@@ -8,7 +8,7 @@ Clients, such as Rex.app and the `rex` CLI, connect to the server to show and co
 
 This page documents the API that every client uses, so that you can write your own client, script,
 or tool. The server you fetched it from builds it from its own API, so it always matches that
-server's version. It describes API revision 18.
+server's version. It describes API revision 31.
 
 ## How Rex Is Organized
 
@@ -93,7 +93,9 @@ each one in full.
 - `client.reply`: Answer a client_call_requested, client_perform_requested, or client_prompt_requested event.
 - `client.set_label`: Set or remove this client's label.
 - `client.set_script`: Load Lua scripts for this client, replacing any it loaded before.
+- `client.undo_close`: Reopen what this client closed most recently, a pane, a window, or a session, if it can still be undone.
 - `data.connect`: Get a one-time ticket for opening a data connection to a block. A data connection streams a block's content as it changes, such as a terminal's output.
+- `focus_history.reverse`: Step back through the focus changes the calling principal made.
 - `help.all`: Describe every method the server provides, including block methods.
 - `hosts.list`: List the server's hosts: the other Rex servers you connect to by label.
 - `hosts.put`: Add a host to the server's host list, or replace the host with the same ID.
@@ -101,7 +103,12 @@ each one in full.
 - `server.apple.grant_file_access`: Let the server, and every program it runs, read files a Mac app was given.
 - `server.apple.privacy_status`: Report the macOS privacy permissions the server and its programs have.
 - `server.config_reload`: Reload the configuration file and tell every client to fetch its keymap again.
-- `server.status`: Get the server's identity, session count, configuration, and Tailscale status.
+- `server.pairing.close`: Stop new devices from asking to pair. Paired devices stay paired.
+- `server.pairing.confirm`: Pair the device that asked to pair, once it shows the same code.
+- `server.pairing.open`: Let one new device ask to pair with the server, and get the pairing link to show it.
+- `server.pairing.reject`: Turn away the device that asked to pair.
+- `server.pairing.remove`: Unpair a device, so that it can no longer reach the server.
+- `server.status`: Get the server's identity, session count, configuration, and Tailscale and pairing status.
 - `server.stop`: Shut the server down, or with if_idle, only if nothing is using it.
 - `server.tailscale.disable`: Turn off built-in Tailscale, keeping its sign-in for the next enable.
 - `server.tailscale.enable`: Turn on built-in Tailscale so devices on your tailnet can reach the server.
@@ -150,10 +157,16 @@ each one in full.
 - `session.set_layer_state`: Minimize a floating layer or return it to normal, optionally raising and focusing it.
 - `session.set_window_label`: Set a window's label.
 - `session.swap_blocks`: Swap the places of two blocks.
+- `session.transfer_window`: Move a window, with its blocks still running, to another session.
 - `session.view`: Get the session's windows, their layouts, and their blocks in one snapshot.
 - `session.zoom_block`: Zoom a block to fill its window, or undo the zoom.
 - `target.complete`: List the labels, window positions, and short IDs that start with a prefix. Use it to complete a name as someone types it.
 - `target.resolve`: Look up sessions, windows, blocks, or clients by ID, label, or position. Each query gets its own result, which says whether it matched one thing, nothing, or several.
+
+Blocks made by `com.superlogical.fs` provide these methods:
+
+- `com.superlogical.fs.download_begin`: Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.
+- `com.superlogical.fs.upload_begin`: Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.
 
 Blocks made by `com.superlogical.onboarding` provide these methods:
 
@@ -165,13 +178,14 @@ Blocks made by `com.superlogical.terminal` provide these methods:
 - `com.superlogical.terminal.blob_read`: Read a result that was too large for one reply or event, such as the output of format with max_bytes set, or a selection_copied event without text. The server keeps each result for about five minutes.
 - `com.superlogical.terminal.clear`: Clear the screen and scrollback, keeping the current line at the top. It changes nothing while a full-screen program, such as an editor, is running.
 - `com.superlogical.terminal.clipboard_read`: Read text that a program in the terminal copied to the clipboard. The server keeps each copy for about a minute, so a client can read text too large to send in an event.
-- `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. Only regular files can be downloaded.
+- `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. On Windows, the path of a file URL such as /C:/x is accepted as well. Only regular files can be downloaded.
 - `com.superlogical.terminal.format`: Get the screen and scrollback as plain text, HTML, or escape sequences.
 - `com.superlogical.terminal.input_mode`: Get how the terminal handles typed input, such as whether it is echoed. On Windows the call fails with not_found.
-- `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it.
+- `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. On Windows, the path of a file URL such as /C:/x is accepted as well.
 - `com.superlogical.terminal.modes`: List the terminal modes that programs can turn on, such as the alternate screen, bracketed paste, and mouse reporting, with each mode's name, number, and whether it is on. It doesn't wake an idle terminal.
 - `com.superlogical.terminal.ports`: List the TCP ports that programs in the terminal are listening on, such as a development server's, with each port's address and the process that holds it. status is 'partial' when some processes couldn't be looked at, so a port missing from a partial reply may still be open. A truncated reply has an id, and blob_read with that id returns the whole list. It doesn't wake an idle terminal. To follow changes, call it once and then follow the ports_changed event.
 - `com.superlogical.terminal.process`: Get the processes running in the terminal and how its program exited.
+- `com.superlogical.terminal.program_resume_records`: List the commands that programs in the terminal reported with OSC 7577 for starting them again after a restart. The record a restart would use is marked chosen. A trusted record also lists the environment variables a restart would set. Commands and variables can hold secrets, such as a token passed as a flag. It doesn't wake an idle terminal. To follow changes, call it once and then follow the program_resume_changed event.
 - `com.superlogical.terminal.program_status`: List the status that programs in the terminal have reported. Programs report a status, such as working or blocked, with OSC 7501 escape sequences.
 - `com.superlogical.terminal.pwd`: Get the working directory that a program in the terminal last reported. To find where each process actually is, call process instead.
 - `com.superlogical.terminal.reset`: Reset the terminal to its starting state and clear the screen and scrollback. The program keeps running, and the size and default colors stay the same.
@@ -209,7 +223,7 @@ Within 5 seconds of opening the WebSocket, send a hello:
 ```json
 {
   "type": "hello",
-  "api_revision": 18,
+  "api_revision": 31,
   "client": {"kind": "cli", "name": "my-tool", "version": "0.1.0"}
 }
 ```
@@ -271,14 +285,14 @@ section "When the Server Closes the Connection" lists the reasons.
 ### API Revisions
 
 Each change to what clients and servers send each other, such as a new field, method, or event,
-gets a new API revision, one higher than the last. This page describes API revision 18.
-This server speaks API revisions 0 through 18. When a client
+gets a new API revision, one higher than the last. This page describes API revision 31.
+This server speaks API revisions 0 through 31. When a client
 uses an older revision, the server translates every message to and from that revision's shapes, so
 an older client keeps working with a newer server.
 
 Send the API revision your client was written for in `api_revision`. A client that leaves it out
 uses revision 0. To receive messages
-in the shapes this page shows, send 18.
+in the shapes this page shows, send 31.
 
 Send the oldest revision your client can use in `api_min_revision`. Leaving it out means 0, which
 tells the server that your client can use every revision from 0 through `api_revision`. The server
@@ -342,7 +356,7 @@ than their requests. Wait for a response before you send a request that depends 
 
 Some methods are different. The server runs them one at a time, in the order they arrive on the
 connection, so that keys and the changes bound to them happen in the order they were typed. Each
-one waits for the one before it to finish. These methods run in order: `block.close`, `block.event`, `client.action`, `client.key`, `session.close_layer`, `session.close_window`, `session.detach_block`, `session.disown_block`, `session.float_block`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`, `session.focus_next_window`, `session.focus_previous_pane`, `session.focus_previous_window`, `session.focus_window`, `session.move_block`, `session.move_window`, `session.new_layer`, `session.new_split`, `session.new_window`, `session.own_block`, `session.set_layer_state`, `session.swap_blocks`, `session.zoom_block`.
+one waits for the one before it to finish. These methods run in order: `block.close`, `block.event`, `client.action`, `client.key`, `client.undo_close`, `focus_history.reverse`, `session.close_layer`, `session.close_window`, `session.detach_block`, `session.disown_block`, `session.float_block`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`, `session.focus_next_window`, `session.focus_previous_pane`, `session.focus_previous_window`, `session.focus_window`, `session.move_block`, `session.move_window`, `session.new_layer`, `session.new_split`, `session.new_window`, `session.own_block`, `session.set_layer_state`, `session.swap_blocks`, `session.transfer_window`, `session.zoom_block`.
 
 Every other method can run at any time, alongside the ordered ones. That includes every block
 method, such as `com.superlogical.terminal.write`. To type text in two calls, wait for the first
@@ -505,9 +519,12 @@ This server allows 1,048,576 bytes (1 MiB), and every server allows at least
 
 - A result that would be larger, such as the text of a very large terminal screen, fails with
   `too_large`. The connection stays open.
-- A request that is larger closes the connection with status 1009.
-- An event that would be larger closes the connection with status 1009 and the reason
-  `event exceeds message limit`, because skipping it would leave a gap in `seq`.
+- A request that is larger closes the connection with status 1009. Check the size before sending,
+  and fail only that request. Write a large request in fragments, so that pings and pongs can go
+  out while it is on its way.
+- An event that would be larger is replaced by an `event_dropped` event with the same `seq`, so
+  there is no gap. The connection stays open. A connection at an API revision without
+  `event_dropped` gets nothing in its place.
 
 ### Staying Connected
 
@@ -786,8 +803,8 @@ Fields:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -819,8 +836,8 @@ Fields:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -866,8 +883,8 @@ Fields:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who that client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -897,8 +914,8 @@ Fields:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who that client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -1090,8 +1107,8 @@ Fields:
 
 - `client_id` (string, required): The client that attached.
 - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
   - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
   - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
   - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -1113,8 +1130,8 @@ Fields:
 
 - `client_id` (string, required): The client whose connection changed.
 - `principal` (object, required): Who the client is, the same as in its client_connected event.
-  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
   - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
   - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
   - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -1137,8 +1154,8 @@ Fields:
 
 - `client_id` (string, required): The client that detached.
 - `principal` (object, required): Who the client was, the same as in its client_connected event.
-  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
   - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
   - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
   - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -1219,6 +1236,7 @@ Arguments:
 - `block_id` (string): The block to close. It may be a detached block. Send this or window_id, not both.
 - `window_id` (string): The window whose focused block to close. It doesn't have to be the active window. Send this or block_id, not both.
 - `keep_last` (boolean): If true, fail rather than close the only block left in a window, counting floating layers. Ignored for detached blocks.
+- `undoable` (boolean): If true, hold the block for about a minute so that the calling client can bring it back with client.undo_close. Send it when a person closed the block. It only has an effect for a client attached to the session, and for a block that is in a window and has started.
 
 Result:
 
@@ -1229,6 +1247,7 @@ Notes:
 
 - Send exactly one of `block_id` and `window_id`. If you send both, or neither, the call fails with `bad_request`.
 - The server sends `block_closed` when the block closes. If it was the last block in its window, the window closes too and the server sends `window_closed`.
+- If `undoable` is true and the caller is a client attached to the session, the server instead keeps the block running, out of every window, for about a minute, so that `client.undo_close` can put it back. The view changes at once, and `block_closed` arrives only once the block is freed. A block that is in no window, or is still starting, closes at once all the same.
 - If `keep_last` is true and the block is the only one left in its window, counting blocks in floating layers, the call fails with `bad_request` and closes nothing.
 - If the block's creator is still placing it, the call returns at once and the block closes when placement finishes.
 - On one connection, `block.close` waits for earlier requests that can change focus, such as `session.new_split` and `session.focus_block`, to finish. A close by `window_id` therefore closes the block those requests left focused.
@@ -1487,8 +1506,8 @@ Result:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -1770,8 +1789,8 @@ Result:
     - `version` (string): The program's version, as the program prints it, such as 1.6.0. If it is longer than 256 bytes, the server keeps only the first 256.
     - `label` (string): The client's label, such as studio. Two clients can share a label.
   - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -2013,6 +2032,46 @@ Example result:
 }
 ```
 
+### `client.undo_close`
+
+Reopen what this client closed most recently, a pane, a window, or a session, if it can still be undone.
+
+This method runs in order with the other ordered methods on its connection. See "Order of
+Requests" above.
+
+Arguments:
+
+None.
+
+Result:
+
+- `session_id` (string): The session that holds what came back, or the session that came back. It may not be the session the client is showing.
+- `window_id` (string): The window that holds the reopened block, or the reopened window. It is that session's active window. For a session that came back, it is the session's active window, and is left out if the session has none.
+- `block_id` (string): The reopened block, or the focused block of the reopened window. For a session that came back, it is the focused block of its active window. Left out if that window has no focused block.
+
+Notes:
+
+- The call reopens the caller's newest close that can still be undone, in whichever session it was. Each client has one history of closes for the whole server, and calling again reopens the one before. There is no redo.
+- A close can be undone only if it asked to be, with `undoable` set to true. `block.close`, `session.close_window`, and `session.destroy` take it. Send it when a person closed something. A close without it can't be undone.
+- When an attached client closes a block with `block.close`, or a window with `session.close_window`, and sends `undoable`, the server keeps the blocks running, out of every window, for about a minute, and sends `block_closed` only once it frees a block. Leaving the session frees the client's held blocks there at once.
+- When an attached client destroys a session with `session.destroy`, and sends `undoable`, the server keeps the whole session, hidden, for about a minute. Undoing that brings the session back at its place in the session list, with the same ID, as it was. A `session_created` event announces it, and a `session_moved` event follows unless it is last. No client is attached to it, the caller included, and its blocks have no owner: attach to it as to a new session. The closes the caller could have undone in the session before it destroyed it are still its to undo, by calling again. Another client's are freed.
+- The blocks come back where they were, with the same block, split, layer, and window IDs, owned by the caller. A closed window comes back at its place in the window order.
+- Focus moves to what came back, for every client attached to the session. A reopened block becomes its window's focused block, its window becomes the active window, and a zoom on another block there ends. A reopened window becomes the active window, with the focus and zoom it had. A session comes back with the active window and focus it was destroyed with. The answer names the session, window, and block, so the client can show them, and the place becomes the newest in the caller's focus history.
+- The close ended the blocks' data streams with `block_closed`. Open them again.
+- If there is nothing left to reopen, the call fails with `not_found`. A request that includes `client_id` fails with `bad_request`.
+
+Example arguments:
+
+```json
+{}
+```
+
+Example result:
+
+```json
+{}
+```
+
 ### `data.connect`
 
 Get a one-time ticket for opening a data connection to a block. A data connection streams a block's content as it changes, such as a terminal's output.
@@ -2058,6 +2117,29 @@ Example result:
   "expires_in_ms": 60000
 }
 ```
+
+### `focus_history.reverse`
+
+Step back through the focus changes the calling principal made.
+
+This method runs in order with the other ordered methods on its connection. See "Order of
+Requests" above.
+
+Arguments:
+
+- `session_id` (string): Only go back to a block in this session. The client must be attached to it.
+- `not_session_id` (string): Only go back to a block in another session than this one.
+- `window_id` (string): Only go back to a block in this window.
+- `not_window_id` (string): Only go back to a block in another window than this one.
+- `cursor` (integer): The cursor from an earlier result, to keep stepping back from where that call stopped. Leave it out to start from where focus is now.
+
+Result:
+
+- `reversed` (boolean, required): Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out.
+- `cursor` (integer): Pass this as cursor in the next call to keep stepping back.
+- `session_id` (string): The session that holds the block focus moved to. It may not be the session the client is showing.
+- `window_id` (string): The window that holds the block focus moved to. It is that session's active window.
+- `block_id` (string): The block focus moved to.
 
 ### `help.all`
 
@@ -2360,9 +2442,296 @@ Example result:
 }
 ```
 
+### `server.pairing.close`
+
+Stop new devices from asking to pair. Paired devices stay paired.
+
+Arguments:
+
+None.
+
+Result:
+
+- `pairing` (object, required): The pairing status after the call.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+
+Notes:
+
+- After the call, no new device can ask to pair, and the last link stops working. A device that was waiting for an answer is told that the window closed. Paired devices stay paired and connected.
+- If no window is open, the call changes nothing, so calling it again is safe.
+- If no device is paired, pairing then turns off. The result may still show `state` as `on`, and `server.status` reports `off` soon after.
+- If the server can't pair devices, the call fails with `not_supported`.
+- The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+
+Example result:
+
+```json
+{
+  "pairing": {
+    "state": "on",
+    "devices": [
+      {
+        "id": "nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26",
+        "name": "laptop",
+        "paired_at": "2026-11-28T09:12:40Z"
+      }
+    ]
+  }
+}
+```
+
+### `server.pairing.confirm`
+
+Pair the device that asked to pair, once it shows the same code.
+
+Arguments:
+
+- `device_id` (string, required): The device_id of the request to confirm, from the pairing status.
+
+Result:
+
+- `pairing` (object, required): The pairing status after the call.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+
+Notes:
+
+- Take `device_id` from `pairing.request` in the status. Confirm only after the person has checked that the device shows the same `code`. Anyone who saw the link can ask to pair, and the device chose its own name.
+- Confirming pairs the device and closes the window, so `open_until` is left out of the result. The device can reach the server from then on.
+- If no device with that ID is waiting, the call fails with `not_found`. The device may have given up, or the window may have closed.
+- If `device_id` is missing or isn't a device ID, the call fails with `bad_request`. A device ID is `nodekey:` followed by 64 hex digits.
+- If the server can't save its list of paired devices, the call fails with `conflict`, and the device keeps waiting.
+- If the server can't pair devices, the call fails with `not_supported`.
+- The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+
+Example arguments:
+
+```json
+{"device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71"}
+```
+
+Example result:
+
+```json
+{
+  "pairing": {
+    "state": "on",
+    "devices": [
+      {
+        "id": "nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26",
+        "name": "laptop",
+        "paired_at": "2026-11-28T09:12:40Z"
+      },
+      {
+        "id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71",
+        "name": "Jack's iPhone",
+        "paired_at": "2026-11-29T17:04:02Z"
+      }
+    ]
+  }
+}
+```
+
+### `server.pairing.open`
+
+Let one new device ask to pair with the server, and get the pairing link to show it.
+
+Arguments:
+
+- `name` (string): What the link calls this server, such as Studio. The device saves the server under this name. If left out, the server uses the machine's host name. Longer than 64 bytes is cut.
+
+Result:
+
+- `pairing` (object, required): The pairing status after the call.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+- `link` (string, required): The pairing link, such as rex://pair?a=…&n=Studio&t=…. Show it as a QR code or copy it to the new device. Every call returns a new link, and a device can use it to ask to pair only until pairing.open_until. Don't log it.
+
+Notes:
+
+- Show `link` as a QR code, or copy it to the new device. It holds a one-time token. Don't log it, and don't save it.
+- Every call returns a new link, and an earlier link stops working. A device that was waiting for an answer is dropped.
+- A device can use the link to ask to pair until `pairing.open_until`, five minutes after the call. The owner then has to confirm the device with `server.pairing.confirm`. Confirming one device closes the window, so a link pairs one device.
+- `name` is what the link calls the server. The device saves the server under it. If it is left out, the server uses the machine's host name. The server removes control characters and cuts a name longer than 64 bytes.
+- If pairing isn't running, the call starts it, and answers once the link is ready. That can take up to 30 seconds, so allow the call that long. If pairing can't come online, the call fails with `timeout` after 30 seconds, or sooner with `conflict`, and the message says why.
+- No event reports later changes. To see a device ask to pair, call `server.status` again, such as once a second until `pairing.open_until`.
+- If the server can't pair devices, the call fails with `not_supported`.
+- The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+
+Example arguments:
+
+```json
+{"name": "studio"}
+```
+
+Example result:
+
+```json
+{
+  "link": "rex://pair?a=rxAQEgNyZXgtcmVsYXktYS5leGFtcGxlLmNvbTo0NDM&n=studio&t=Xq3vR8pL2mN0aB7cD4eF",
+  "pairing": {
+    "state": "on",
+    "open_until": "2026-11-29T17:07:31Z",
+    "devices": [
+      {
+        "id": "nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26",
+        "name": "laptop",
+        "paired_at": "2026-11-28T09:12:40Z"
+      }
+    ]
+  }
+}
+```
+
+### `server.pairing.reject`
+
+Turn away the device that asked to pair.
+
+Arguments:
+
+- `device_id` (string, required): The device_id of the request to reject, from the pairing status.
+
+Result:
+
+- `pairing` (object, required): The pairing status after the call.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+
+Notes:
+
+- Take `device_id` from `pairing.request` in the status. The device is told that the owner turned it away, and can't ask again with the same key during this window.
+- The window stays open until `open_until`, so another device, such as the person's own, can still ask. Close it with `server.pairing.close`.
+- If no device with that ID is waiting, the call fails with `not_found`.
+- If `device_id` is missing or isn't a device ID, the call fails with `bad_request`.
+- If the server can't pair devices, the call fails with `not_supported`.
+- The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+
+Example arguments:
+
+```json
+{"device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71"}
+```
+
+Example result:
+
+```json
+{
+  "pairing": {
+    "state": "on",
+    "open_until": "2026-11-29T17:07:31Z"
+  }
+}
+```
+
+### `server.pairing.remove`
+
+Unpair a device, so that it can no longer reach the server.
+
+Arguments:
+
+- `device_id` (string, required): The id of the device to unpair, from the pairing status.
+
+Result:
+
+- `pairing` (object, required): The pairing status after the call.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
+
+Notes:
+
+- Take `device_id` from the `id` of a device in `pairing.devices`.
+- The server takes the device off its list, and then closes every connection the device has open. The device can't reach the server again unless it pairs again.
+- If no device is left and no window is open, pairing then turns off. The result may still show `state` as `on`, and `server.status` reports `off` soon after.
+- If no device with that ID is paired, the call fails with `not_found`.
+- The call works while pairing is off or still starting, too. The device can't reach the server after that, even once pairing comes online.
+- If the server can't read or save its list of paired devices, the call fails with `conflict`.
+- If `device_id` is missing or isn't a device ID, the call fails with `bad_request`.
+- If the server can't pair devices, the call fails with `not_supported`.
+- The server accepts this method only over its local Unix socket, or its named pipe on Windows. Over any other connection, such as TCP or Tailscale, the call fails with status 403.
+
+Example arguments:
+
+```json
+{"device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71"}
+```
+
+Example result:
+
+```json
+{
+  "pairing": {
+    "state": "on",
+    "devices": [
+      {
+        "id": "nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26",
+        "name": "laptop",
+        "paired_at": "2026-11-28T09:12:40Z",
+        "connected": true
+      }
+    ]
+  }
+}
+```
+
 ### `server.status`
 
-Get the server's identity, session count, configuration, and Tailscale status.
+Get the server's identity, session count, configuration, and Tailscale and pairing status.
 
 Arguments:
 
@@ -2390,6 +2759,20 @@ Result:
     - `state` (string, required): 'pending' until the HTTPS listener is ready, then 'available'. The server is reachable over the tailnet only when available. Treat a value you don't know as 'pending'.
     - `url` (string): The server's address on the tailnet, such as https://rex.tail1234.ts.net. Present once HTTPS is available and the device's name is known.
   - `control_url` (string): The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
+- `pairing` (object): The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.
+  - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+  - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+  - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+  - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+    - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+    - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+    - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+    - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+  - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+    - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+    - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+    - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+    - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
 - `api_revision` (integer): The newest revision of the API the server supports. Left out when it is 0.
 - `api_min_revision` (integer): The oldest revision of the API the server supports. Left out when it is 0.
 - `config` (object, required): The configuration file the server loaded most recently. Always present, even when there is no file.
@@ -2408,6 +2791,7 @@ Notes:
 - `config` describes the last load of the configuration file. Its `generation` and `hash` match the `config` of a `client.keymap` result taken at the same moment.
 - A client that saved a keymap can compare `config.hash` and `instance_id` with the values it saved. If either differs, call `client.keymap` again.
 - Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive.
+- `pairing` appears only for a caller that connected through the server's Unix socket or named pipe, because only those callers may manage pairing. Every other caller, such as one over built-in Tailscale or a paired device, gets no `pairing`, just as on a server that can't pair devices. No event reports changes to it, so call `server.status` again to see them. It never holds the pairing link.
 
 Example result:
 
@@ -2431,6 +2815,24 @@ Example result:
       "state": "available",
       "url": "https://rex.tail1234.ts.net"
     }
+  },
+  "pairing": {
+    "state": "on",
+    "open_until": "2026-11-29T17:07:31Z",
+    "request": {
+      "device_id": "nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71",
+      "name": "Jack's iPhone",
+      "code": "493817",
+      "requested_at": "2026-11-29T17:03:12Z"
+    },
+    "devices": [
+      {
+        "id": "nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26",
+        "name": "laptop",
+        "paired_at": "2026-11-28T09:12:40Z",
+        "connected": true
+      }
+    ]
   },
   "config": {
     "generation": 3,
@@ -2742,7 +3144,7 @@ None.
 
 Result:
 
-- `rex_version` (string, required): The version of Rex the server runs, as rex version prints it, such as 0.0.1780750825-g9a754d.
+- `rex_version` (string, required): The version of Rex the server runs, as rex version prints it, such as 1.2.0-snapshot.214.
 - `platform` (string, required): The operating system and CPU the server was built for, such as darwin_arm64 or linux_amd64.
 - `commit` (string): The Git commit the server was built from. Left out when unknown.
 - `built_at` (string or null): When the server was built, as an RFC 3339 timestamp. Most builds record the time of their Git commit. Left out when unknown.
@@ -2758,7 +3160,7 @@ Example result:
 
 ```json
 {
-  "rex_version": "0.0.1780750825-g9a754d",
+  "rex_version": "1.2.0-snapshot.214",
   "platform": "darwin_arm64",
   "commit": "9a754d1234567890",
   "built_at": "2026-06-06T13:00:25Z",
@@ -2777,8 +3179,8 @@ None.
 Result:
 
 - `principal` (object, required): How the server identified you when your connection opened.
-  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+  - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+  - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
   - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
   - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
   - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -2834,7 +3236,8 @@ Result:
     - `window_id` (string or null, required): The window's ID.
     - `label` (string): The window's label.
     - `focused_block_id` (string or null): The window's focused block, which receives typing while the window is active. Left out if the window has none.
-    - `zoomed_block_id` (string or null): The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window.
+    - `zoomed_block_id` (string or null): The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes.
+    - `tiled_zoomed_block_id` (string or null): The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes.
     - `layers` (array of objects or null, required): The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window.
       - `layer_id` (string or null, required): The layer's ID.
       - `kind` (string, required): How the layer is placed: 'tiled' for the layer that fills the window, or 'floating' for a floating layer. Draw a kind you don't know as 'floating'.
@@ -2966,7 +3369,7 @@ Set up a new connection in one call: receive events, list sessions, and attach.
 Arguments:
 
 - `event_scope` (string, required): Which events to receive. 'session' sends every session's events except block_event, plus session_created, session_destroyed, session_moved, and tailscale_status_changed. 'all' also sends block_event and the client events, such as client_joined.
-- `preferred_session_id` (string): The session to attach to, if it exists. Otherwise the server attaches the first session. Ignored when attach_session_ids is set.
+- `preferred_session_id` (string): The session to attach to, if it exists. Otherwise the server attaches the first session it can. Ignored when attach_session_ids is set.
 - `attach_session_ids` (array of strings or null): The sessions to attach to, in order. Unknown and repeated IDs are skipped, and an empty list attaches none. Leave it out to let the server pick one.
 - `data_tickets` (array of objects or null): The kinds of block to issue data tickets for. The response has a ticket for each visible block in an attached session that matches one. At most 8 entries.
   - `creator_name` (string, required): Issue tickets for blocks whose creator_name is this, such as com.superlogical.terminal. Required.
@@ -2997,6 +3400,20 @@ Result:
       - `state` (string, required): 'pending' until the HTTPS listener is ready, then 'available'. The server is reachable over the tailnet only when available. Treat a value you don't know as 'pending'.
       - `url` (string): The server's address on the tailnet, such as https://rex.tail1234.ts.net. Present once HTTPS is available and the device's name is known.
     - `control_url` (string): The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers.
+  - `pairing` (object): The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.
+    - `state` (string, required): 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'.
+    - `error` (string): Why pairing couldn't come online, such as no network. Left out when there is no problem.
+    - `open_until` (string): Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early.
+    - `request` (object): The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.
+      - `device_id` (string, required): Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject.
+      - `name` (string): What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none.
+      - `code` (string, required): Six digits that the device also shows. Confirm only if the device in hand shows the same code.
+      - `requested_at` (string, required): When the device asked, as an RFC 3339 timestamp.
+    - `devices` (array of objects or null): The paired devices, oldest first. Left out when there are none.
+      - `id` (string, required): Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove.
+      - `name` (string): What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none.
+      - `paired_at` (string): When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it.
+      - `connected` (boolean): True while the device has a connection to the server open. Left out when it has none.
   - `api_revision` (integer): The newest revision of the API the server supports. Left out when it is 0.
   - `api_min_revision` (integer): The oldest revision of the API the server supports. Left out when it is 0.
   - `config` (object, required): The configuration file the server loaded most recently. Always present, even when there is no file.
@@ -3012,7 +3429,7 @@ Result:
   - `sessions` (array of objects or null, required): Every session on the server when this connection started receiving events.
     - `session_id` (string, required): The session's ID.
     - `label` (string, required): The session's label.
-- `selected_session` (object or null, required): The session the server chose and attached. Null if you sent attach_session_ids or there are no sessions.
+- `selected_session` (object or null, required): The session the server chose and attached. Null if you sent attach_session_ids, or if no session could be attached.
   - `session` (object, required): The session's entry from attach_all.
     - `session_id` (string, required): The session's ID.
     - `label` (string, required): The session's label.
@@ -3025,7 +3442,8 @@ Result:
       - `window_id` (string or null, required): The window's ID.
       - `label` (string): The window's label.
       - `focused_block_id` (string or null): The window's focused block, which receives typing while the window is active. Left out if the window has none.
-      - `zoomed_block_id` (string or null): The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window.
+      - `zoomed_block_id` (string or null): The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes.
+      - `tiled_zoomed_block_id` (string or null): The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes.
       - `layers` (array of objects or null, required): The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window.
         - `layer_id` (string or null, required): The layer's ID.
         - `kind` (string, required): How the layer is placed: 'tiled' for the layer that fills the window, or 'floating' for a floating layer. Draw a kind you don't know as 'floating'.
@@ -3047,7 +3465,7 @@ Result:
           - `flavor` (string): The flavor the block was made from, such as com.superlogical.terminal.shell.
           - `host_id` (string): Identifies the machine and account the block runs as. If it equals your local server's host_id, the block sees the same files you do. Otherwise treat the block as remote.
           - `owner` (string or null): The client that owns the block. Left out when the block has no owner.
-- `attached_sessions` (array of objects or null): The sessions attached from attach_session_ids, in the order requested. Sessions that don't exist are left out.
+- `attached_sessions` (array of objects or null): The sessions attached from attach_session_ids, in the order requested. Sessions that don't exist are left out, and so may be sessions that are being destroyed.
   - `session` (object, required): The session's entry from attach_all.
     - `session_id` (string, required): The session's ID.
     - `label` (string, required): The session's label.
@@ -3196,6 +3614,7 @@ Arguments:
 
 - `session_id` (string, required): The session to act on.
 - `window_id` (string or null): The window to close. Leave it out to close the active window. Every block in it closes too.
+- `undoable` (boolean): If true, hold the window's blocks for about a minute so that the calling client can bring the window back with client.undo_close. Send it when a person closed the window. It only has an effect for a client attached to the session.
 
 Result:
 
@@ -3204,6 +3623,7 @@ Result:
 Notes:
 
 - The server closes every block in the window, which ends the programs running in them. The call returns once the blocks have closed.
+- If `undoable` is true and the caller is a client attached to the session, the server instead keeps the window's blocks running, out of every window, for about a minute, so that `client.undo_close` can put the window back. `block_closed` arrives for each block only once it is freed.
 - If the window was active, the window after it becomes active, or the one before it if it was last.
 - If the session doesn't exist, the call fails with `session_not_found`. If `window_id` names a window that isn't in the session, it fails with `not_found`. A window leaves the session as soon as a close starts, so closing the same window twice also fails with `not_found`.
 - If `window_id` is left out and the session has no windows, the call fails with `conflict`.
@@ -3233,6 +3653,7 @@ Arguments:
 - `initial_windows` (array of objects or null): Windows to create with the session, in order. The last one becomes the active window. If any of them fails, the server creates no session.
   - `window_label` (string): The window's label, up to 128 characters. Leave it out for a label made from the window's ID, such as Window 89abcdef.
   - `layout` (object or null): The blocks to create in the window and how to arrange them. Required. Each node holds either block, with a flavor and optional options and label, or split, with direction, before, after, and an optional ratio.
+- `idempotency_key` (string): A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
 
 Result:
 
@@ -3375,6 +3796,7 @@ Destroy a session and close every block in it.
 Arguments:
 
 - `session_id` (string, required): The session to destroy. Every block in it closes.
+- `undoable` (boolean): If true, hold the session for about a minute, hidden, so that the calling client can bring it back with client.undo_close. Send it when a person destroyed the session. It only has an effect for a client attached to the session, and for a session that has a window.
 
 Result:
 
@@ -3384,6 +3806,7 @@ Notes:
 
 - The server closes every window and block in the session. Closing a terminal hangs up the program running in it, as closing a terminal window does.
 - The call returns once the session has closed. `session_destroyed` is the last event about the session, though a `client_script_events_dropped` event for it can still follow.
+- If `undoable` is true, the caller is attached to the session with `session.attach` or `session.bootstrap`, and the session has a window, the server instead keeps the session for about a minute, hidden, with its blocks running, so that `client.undo_close` can bring it back. To every client it is destroyed all the same: every client is detached, `session_destroyed` goes out, and requests that name it fail with `session_not_found`. No `block_closed` events go out, then or when the server closes the session for good.
 - The connection must be attached to the session, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`.
 - If `session_id` names no session, the call fails with `session_not_found`.
 
@@ -3549,7 +3972,7 @@ Notes:
 
 - `bounds` is measured from the window's top-left corner. Its width and height must be greater than 0.
 - The new layer is in the block's own window, in front of every other floating layer there.
-- Focus and the active window don't change. If the window was zoomed, the zoom ends.
+- Focus and the active window don't change. If the block was the zoomed block of the window's layout, that zoom ends, because the block has left the layout. Any other zoom stays.
 - Floating the last block of a window's layout leaves the layout empty. The window stays open, and its layer of kind `tiled` in `session.view` keeps the same `layer_id`.
 - If the session doesn't exist, the call fails with `session_not_found`. If `block_id` names a block that isn't in any window, including a detached block, it fails with `not_found`, and bad `bounds` fail with `bad_request`.
 - If the block is already in a floating layer, the call fails with `bad_request`.
@@ -3591,7 +4014,8 @@ Result:
 
 Notes:
 
-- The block can be in the window's layout or in a floating layer. If it isn't already its window's focused block, any zoom in that window ends.
+- The block can be in the window's layout or in a floating layer.
+- A zoomed block of a floating layer loses its zoom when focus moves to any other block. A zoomed block of the window's layout loses it only when focus moves to a different block of that layout, and stays zoomed behind a floating layer that takes focus.
 - If the block already has focus in the active window, the call changes nothing.
 - If the session doesn't exist, the call fails with `session_not_found`. If `block_id` names a block that isn't in any window, including a detached block, it fails with `not_found`.
 
@@ -3630,7 +4054,7 @@ Result:
 Notes:
 
 - The search starts at the focused block of the active window. It covers every block in that window, floating layers included, by where each appears on screen. When two blocks are equally close, the one in front wins.
-- If no block lies in `direction`, focus doesn't change and the call still succeeds. Moving focus ends any zoom in the window.
+- If no block lies in `direction`, focus doesn't change and the call still succeeds. Moving focus ends a zoom as `session.focus_block` describes.
 - If the session doesn't exist, the call fails with `session_not_found`. If the session has no windows, it fails with `conflict`.
 
 Example arguments:
@@ -3668,7 +4092,7 @@ Result:
 Notes:
 
 - Blocks are in layout order: the window's layout first, reading each split's `before` side ahead of its `after` side, then each floating layer from back to front.
-- If there's no next block, focus doesn't change and the call still succeeds. Moving focus ends any zoom in the window.
+- If there's no next block, focus doesn't change and the call still succeeds. Moving focus ends a zoom as `session.focus_block` describes.
 - If the session doesn't exist, the call fails with `session_not_found`. If the session has no windows, it fails with `conflict`.
 
 Example arguments:
@@ -3743,7 +4167,7 @@ Result:
 Notes:
 
 - Blocks are in layout order: the window's layout first, reading each split's `before` side ahead of its `after` side, then each floating layer from back to front.
-- If there's no previous block, focus doesn't change and the call still succeeds. Moving focus ends any zoom in the window.
+- If there's no previous block, focus doesn't change and the call still succeeds. Moving focus ends a zoom as `session.focus_block` describes.
 - If the session doesn't exist, the call fails with `session_not_found`. If the session has no windows, it fails with `conflict`.
 
 Example arguments:
@@ -3961,8 +4385,8 @@ Result:
 - `clients` (array of objects or null, required): The clients attached to the session, in the order they attached.
   - `client_id` (string or null, required): The client's ID.
   - `principal` (object, required): Who the client is, as the server identified it when it accepted the connection.
-    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name.
-    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged.
+    - `kind` (string, required): How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name.
+    - `transport` (string, required): How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name.
     - `display` (string, required): A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead.
     - `remote_addr` (string): The client's network address. Left out when there is none, such as on a Unix socket.
     - `uid` (integer or null): The client's Unix user ID. Only for kind peer.
@@ -4123,7 +4547,7 @@ Notes:
 
 - The block and the anchor can be in different windows or layers.
 - If the block had focus in its window, focus moves with it and its new window becomes active. A detached block doesn't take focus.
-- Zoom ends in every window the move changes.
+- A zoom follows its block. Moving another block doesn't end it. Moving the zoomed block of the window's layout to a floating layer or another window ends its zoom. A zoomed block that keeps focus in a floating layer stays zoomed.
 - If the move empties a floating layer, the server removes it. If it empties a whole window, the server closes the window. A window's layout that empties while the window still has floating layers stays, with the same `layer_id`.
 - Apart from the two splits named in the result, every split keeps its ID.
 - If the session doesn't exist, the call fails with `session_not_found`. If `block_id` and `anchor_block_id` are the same, or `ratio` is out of range, it fails with `bad_request`. If either block isn't in the session, or the anchor isn't in a window, it fails with `not_found`.
@@ -4199,6 +4623,7 @@ Arguments:
 - `flavor` (string, required): The flavor of block to create, such as com.superlogical.terminal.shell. block_creator.list lists them.
 - `options` (any): Settings for the block's creator, in the shape of the flavor's options_schema from block_creator.list.
 - `label` (string): The block's label, up to 128 characters. Defaults to the flavor's short name, such as shell.
+- `idempotency_key` (string): A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
 
 Result:
 
@@ -4250,6 +4675,7 @@ Arguments:
   - `h` (number, required): The height, as a fraction of the window's height.
 - `layout` (object or null, required): The blocks to create in the floating layer and how to arrange them. Each node holds either block, with a flavor and optional options and label, or split, with direction, before, after, and an optional ratio.
 - `focus` (boolean): Whether to make the window active and focus the first new block. Defaults to false.
+- `idempotency_key` (string): A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
 
 Result:
 
@@ -4264,6 +4690,7 @@ Notes:
 - In a `split` node, `direction` is `horizontal` to put `before` on the left of `after`, or `vertical` to put it on top. `ratio` is the fraction of the space that `before` gets, greater than 0 and less than 1. It defaults to 0.5.
 - `layout` always starts new blocks. To move a block that is already in a window's layout into a floating layer, use `session.float_block`.
 - The new layer starts in front of every other floating layer in the window.
+- A zoomed block of the window's layout stays zoomed behind the new layer, whether or not `focus` is set. A zoomed block of another floating layer loses its zoom only if `focus` takes focus from it.
 - Either the whole layout is created or none of it is. If a block fails to start, the server closes the blocks it already started, and the call fails.
 - If the session doesn't exist, the call fails with `session_not_found`. If `window_id` names a window that isn't in the session, or no creator provides a `flavor`, it fails with `not_found`. Bad `bounds`, or a malformed `layout` or `flavor`, fail with `bad_request`.
 - If `window_id` is left out and the session has no windows, the call fails with `conflict`.
@@ -4312,6 +4739,7 @@ Arguments:
 - `ratio` (number): The fraction of the space that the before part gets, greater than 0 and less than 1. Defaults to 0.5.
 - `layout` (object or null, required): The blocks to create beside the anchor and how to arrange them. Each node holds either block, with a flavor and optional options and label, or split, with direction, before, after, and an optional ratio.
 - `focus` (boolean): Whether to make the anchor's window active and focus the first new block. Defaults to false.
+- `idempotency_key` (string): A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
 
 Result:
 
@@ -4325,7 +4753,7 @@ Notes:
 - The server picks the block to split before it starts the new blocks, so a focus change while they start doesn't move the split.
 - A `block` node in `layout` starts one new block from a `flavor`, such as `com.superlogical.terminal.shell`. A `split` node divides its space in two and holds another node in each of `before` and `after`.
 - In a `split` node, `direction` is `horizontal` to put `before` on the left of `after`, or `vertical` to put it on top. `ratio` is the fraction of the space that `before` gets, greater than 0 and less than 1. It defaults to 0.5.
-- Any zoom in the window ends, whether or not `focus` is set.
+- A new split doesn't end a zoom by itself. If `focus` is set, focus moves to the new block, and that ends a zoom as `session.focus_block` describes. Without `focus`, a zoomed block stays zoomed and the new blocks are hidden behind it.
 - If `anchor_id` is a split ID, the new split takes that split's place. The old split, with everything under it, goes on one side and `layout` on the other. Anchoring a layer's top split makes the new blocks span the whole layer. A layer with one block has no split, so anchor its block instead.
 - Splits that already existed keep their IDs.
 - Either the whole layout is created or none of it is. If a block fails to start, the server closes the blocks it already started, and the call fails.
@@ -4375,6 +4803,7 @@ Arguments:
 - `window_label` (string): The window's label, up to 128 characters. Leave it out for a label made from the window's ID, such as Window 89abcdef.
 - `layout` (object or null): The blocks to create in the window and how to arrange them. Required. Each node holds either block, with a flavor and optional options and label, or split, with direction, before, after, and an optional ratio.
 - `focus` (boolean or null): Whether to make the new window the active window. Defaults to true. A session with no active window always makes the new one active.
+- `idempotency_key` (string): A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response.
 
 Result:
 
@@ -4700,7 +5129,7 @@ Notes:
 - With `focus` set to `true`, the layer is also raised, the block last focused in it takes focus, or its first block, and its window becomes active, all in one revision. This also works on a layer that is already normal and on the tiled layer. `focus` with `minimized`, or on a layer with no blocks, fails with `bad_request` and changes nothing.
 - `state` must be `normal` or `minimized`. Any other value fails with `bad_request`.
 - A minimized layer stays in `session.view` with `state` set to `minimized`, its blocks keep running, and it keeps its bounds and its place in the stack. `state` is left out for a normal layer.
-- Minimizing the layer that has focus moves focus to the layer used before it, or to the nearest visible pane, and clears zoom. Returning a layer to normal leaves focus where it is. Setting the state the layer already has changes nothing.
+- Minimizing the layer that has focus moves focus to the layer used before it, or to the nearest visible pane. That ends a zoom in the layer. A zoomed block of the window's layout stays zoomed unless focus lands on a different block of that layout. Returning a layer to normal leaves focus where it is. Setting the state the layer already has changes nothing.
 - A window must keep a visible pane, so minimizing the layer that holds its last visible panes fails with `bad_request`.
 - If the session doesn't exist, the call fails with `session_not_found`. If `layer_id` names no layer in the session, it fails with `not_found`.
 
@@ -4779,6 +5208,7 @@ Notes:
 - Both blocks must be in a window. They can be in different windows or layers.
 - Only the two blocks move. Splits, their sizes and IDs, floating layers, and the window order stay the same.
 - If one of the blocks has focus in the active window, focus follows it to its new place, and that place's window becomes active.
+- A zoom follows its block, so the other block doesn't take it over. A zoomed block stays zoomed if it is still where its zoom allows: in the window's layout for that zoom, or focused in a floating layer. Otherwise the zoom ends.
 - If the session doesn't exist, the call fails with `session_not_found`. If `block_id` and `other_block_id` are the same, it fails with `bad_request`. If either block isn't in any window, including a detached block, it fails with `not_found`.
 
 Example arguments:
@@ -4795,6 +5225,54 @@ Example result:
 
 ```json
 {"revision": 42}
+```
+
+### `session.transfer_window`
+
+Move a window, with its blocks still running, to another session.
+
+This method runs in order with the other ordered methods on its connection. See "Order of
+Requests" above.
+
+Arguments:
+
+- `session_id` (string, required): The session that holds the window.
+- `window_id` (string, required): The window to move.
+- `to_session_id` (string, required): The session to move the window to. It must be a different session.
+- `before_window_id` (string or null): The window in the destination session to place it just before. Leave it out to put the window at the end.
+- `focus` (boolean or null): Whether to make the window the destination session's active window. Defaults to false. A session with no active window always makes it active.
+
+Result:
+
+- `revision` (integer, required): The revision of the session the window left, after it left.
+- `to_revision` (integer, required): The revision of the destination session, after the window arrived.
+
+Notes:
+
+- The window keeps its ID, label, layout, focused block and zoom, and its blocks keep their IDs and go on running. A terminal keeps its program and its scrollback.
+- The session the window leaves sends `window_closed` and a `block_closed` for each block, as if the window had closed. The destination sends a `block_created` for each block and then `window_created`. A client that is attached to both sees the same IDs close in one and open in the other.
+- Streams opened on the window's blocks through the session it left end. Open them again through the destination session.
+- The calling client becomes the owner of the blocks if it is attached to the destination session. Otherwise they have no owner until a client claims them.
+- A program already running in a terminal keeps the `REX_SESSION` value it started with, which names the session the window left.
+- If the window's session has no other window, it is left with none, as after `session.close_window`.
+- To reorder windows within one session, use `session.move_window`. If `to_session_id` equals `session_id`, the call fails with `bad_request`.
+- If the destination already has its maximum number of windows, or a block of the window is still starting or is being moved by another call, the call fails with `conflict` and the window stays where it is.
+- If either session doesn't exist, the call fails with `session_not_found`, and the message says which one. If `window_id` isn't in the session, or `before_window_id` isn't in the destination, it fails with `not_found`.
+
+Example arguments:
+
+```json
+{
+  "session_id": "session:01234567-89ab-cdef-0123-456789abcde1",
+  "window_id": "window:01234567-89ab-cdef-0123-456789abcde3",
+  "to_session_id": "session:01234567-89ab-cdef-0123-456789abcde2"
+}
+```
+
+Example result:
+
+```json
+{"revision": 42, "to_revision": 7}
 ```
 
 ### `session.view`
@@ -4815,7 +5293,8 @@ Result:
   - `window_id` (string or null, required): The window's ID.
   - `label` (string): The window's label.
   - `focused_block_id` (string or null): The window's focused block, which receives typing while the window is active. Left out if the window has none.
-  - `zoomed_block_id` (string or null): The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window.
+  - `zoomed_block_id` (string or null): The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes.
+  - `tiled_zoomed_block_id` (string or null): The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes.
   - `layers` (array of objects or null, required): The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window.
     - `layer_id` (string or null, required): The layer's ID.
     - `kind` (string, required): How the layer is placed: 'tiled' for the layer that fills the window, or 'floating' for a floating layer. Draw a kind you don't know as 'floating'.
@@ -4936,7 +5415,9 @@ Result:
 Notes:
 
 - With `block_id`, the server first focuses the block and makes its window active, as `session.focus_block` does. With `window_id`, focus and the active window don't change.
-- Zoom changes only what is shown. The layout stays the same, and the zoom ends when focus moves to another block in the window.
+- A window has two zooms, one for its layout and one for its floating layers, and both can be on at once. The call changes the one for the layer the block is in. `session.view` reports them as `tiled_zoomed_block_id` and `zoomed_block_id`.
+- A zoomed block of the window's layout is shown behind the floating layers. It stays zoomed while a floating layer has focus, and the zoom ends when focus moves to a different block of the layout. A zoomed block of a floating layer is shown in front of everything, and its zoom ends when focus moves to any other block.
+- Zoom changes only what is shown. The layout stays the same. A change to a layout, such as a new split, doesn't end a zoom unless it moves focus as above or takes the zoomed block out of the window's layout.
 - If the session doesn't exist, the call fails with `session_not_found`. If `block_id` names a block that isn't in any window, or `window_id` names a window that isn't in the session, it fails with `not_found`. Sending both fails with `bad_request`.
 - If both `block_id` and `window_id` are left out and the session has no windows, the call fails with `conflict`.
 
@@ -4968,12 +5449,12 @@ Arguments:
 
 - `kinds` (array of strings or null, required): What to complete: session, window, block, or client, with the same rules as in target.resolve. Completions come back in this order.
 - `prefix` (string, required): The text typed so far. It matches the start of labels (ignoring case), window positions, and short IDs. An empty prefix matches everything.
-- `context` (object or null): Where the caller is. Only session_id is used: without scope.session, windows and blocks come from that session.
-  - `session_id` (string): The caller's session. Without scope.session, windows and blocks are searched only in this session, and an empty session query selects it.
-  - `block_id` (string): The caller's block, such as the terminal a script runs in. In target.resolve, empty block and window queries default to it and its window.
+- `context` (object or null): Where the caller is. Only the caller's session is used, found from block_id or session_id as in target.resolve. Without scope.session, windows and blocks come from that session.
+  - `session_id` (string): The caller's session. It's used only when block_id is left out or no longer names an open block. Without scope.session, windows and blocks are searched only in the caller's session, and an empty session query selects it.
+  - `block_id` (string): The caller's block, such as the terminal a script runs in. The session that holds it is the caller's session, even if session_id names another. In target.resolve, empty block and window queries default to it and its window.
   - `client_id` (string): The caller's own client. In target.resolve, an empty client query selects it if it's among the clients searched.
 - `scope` (object or null): Limits completion to one session, or block completion to one window, as in target.resolve.
-  - `session` (string): The session to search in, named by ID, label, or the end of its ID. A client search then covers only clients attached to it.
+  - `session` (string): The session to search in, named by ID, label, or the end of its ID. The full ID of a block, such as $REX_BLOCK, names the session that holds it. A client search then covers only clients attached to it.
   - `window` (string): The window to search in, named by ID, label, position, or the end of its ID. Allowed only when kinds is just block.
 
 Result:
@@ -4993,7 +5474,7 @@ Result:
 
 Notes:
 
-- `kinds`, `scope`, and `context.session_id` choose what to search the same way as in `target.resolve`, and the call fails with `bad_request` in the same cases.
+- `kinds`, `scope`, and `context` choose what to search the same way as in `target.resolve`, and the call fails with `bad_request` in the same cases. Only the caller's session is taken from `context`.
 - `prefix` matches the start of labels, ignoring case, and label completions keep the label's own case. White space around `prefix` is ignored. A control character inside it, such as a tab, fails the call with `bad_request`.
 - Windows also match by position, so the prefix `1` matches windows 1, 10, 11, and so on. An empty prefix matches every position.
 - An empty prefix, or one made only of hexadecimal digits, also matches the start of short IDs. A short ID is the last six hexadecimal digits of an ID, such as `12bef5`, and `target.resolve` accepts it as the end of an ID.
@@ -5009,7 +5490,7 @@ Example arguments:
 {
   "kinds": ["block", "window"],
   "prefix": "s",
-  "context": { "session_id": "session:<uuid>" }
+  "context": { "block_id": "block:<uuid>" }
 }
 ```
 
@@ -5052,13 +5533,13 @@ Look up sessions, windows, blocks, or clients by ID, label, or position. Each qu
 Arguments:
 
 - `kinds` (array of strings or null, required): What each query may name: session, window, block, or client. List each kind once, and list client only on its own.
-- `queries` (array of strings or null, required): The names to look up. Each is a full ID, a label, a window position, the end of an ID, or an empty string for the default.
+- `queries` (array of strings or null, required): The names to look up. Each is a full ID, a label, a window position, the end of an ID, or an empty string for the default. When kinds includes session but not block, the full ID of a block names the session that holds it.
 - `context` (object or null): Where the caller is, such as the terminal a script runs in. IDs in it that no longer exist are ignored.
-  - `session_id` (string): The caller's session. Without scope.session, windows and blocks are searched only in this session, and an empty session query selects it.
-  - `block_id` (string): The caller's block, such as the terminal a script runs in. In target.resolve, empty block and window queries default to it and its window.
+  - `session_id` (string): The caller's session. It's used only when block_id is left out or no longer names an open block. Without scope.session, windows and blocks are searched only in the caller's session, and an empty session query selects it.
+  - `block_id` (string): The caller's block, such as the terminal a script runs in. The session that holds it is the caller's session, even if session_id names another. In target.resolve, empty block and window queries default to it and its window.
   - `client_id` (string): The caller's own client. In target.resolve, an empty client query selects it if it's among the clients searched.
 - `scope` (object or null): Limits the search to one session, or a block search to one window. Not allowed when kinds includes session.
-  - `session` (string): The session to search in, named by ID, label, or the end of its ID. A client search then covers only clients attached to it.
+  - `session` (string): The session to search in, named by ID, label, or the end of its ID. The full ID of a block, such as $REX_BLOCK, names the session that holds it. A client search then covers only clients attached to it.
   - `window` (string): The window to search in, named by ID, label, position, or the end of its ID. Allowed only when kinds is just block.
 
 Result:
@@ -5092,13 +5573,14 @@ Notes:
 - Send at least one query, or the call fails with `bad_request`. Each query gets one entry in `results`, in the same order. A query that matches nothing or several things doesn't fail the call: its `status` is `not_found` or `ambiguous`.
 - The server tries each query in four steps and stops at the first step that matches anything: full ID, label (ignoring case), window position, then the end of an ID (4 to 32 hexadecimal digits). So a window labeled `2` wins over the second window. If the winning step matches more than one thing, the result is `ambiguous`.
 - A query that starts like a full ID, such as `block:`, is only tried as a full ID. Its result is `not_found` if the ID is malformed, if `kinds` doesn't include that kind, or if nothing has that ID.
+- There's one exception. When `kinds` includes `session` but not `block`, the full ID of a block, such as `$REX_BLOCK`, names the session that holds the block. Every session is searched, even if the context names a different one. `scope.session` accepts a block ID the same way. If no open block has the ID, the result is `not_found`. A block that is closing doesn't count. Only a full block ID works this way. A block's label or the end of its ID never names a session.
 - Only windows have positions. `1` is the first window in its session, in the order Rex.app shows them as tabs. When several sessions are searched, a position can match a window in each one.
 - When `kinds` lists more than one kind, one query can match different kinds of things, such as a session and a window with the same label. The result is then `ambiguous`, and each candidate's `kind` says what it is.
-- Without `scope.session`, windows and blocks are searched only in the session named by `context.session_id`. If that's left out or the session no longer exists, every session is searched. This applies to full IDs too, so the full ID of a block in another session is `not_found`.
+- Without `scope.session`, windows and blocks are searched only in the caller's session. That's the session that holds `context.block_id`, if the block is open, or else the session named by `context.session_id`. The block comes first because it stays with its window when the window moves to another session, while a saved session ID keeps naming the old one. If neither applies, every session is searched. This applies to full IDs too, so a window or block query for the full ID of a block in another session is `not_found`.
 - If a scope matches nothing or several things, every result gets that `not_found` or `ambiguous` status, and its `reason` says which scope failed. For an ambiguous scope, `candidates` lists what the scope could mean.
 - An empty query, or one of only spaces, asks for a default, such as the block a script runs in. When `kinds` lists several kinds, an empty query gets the default for the most specific one: block, then window, then session.
-- An empty session query selects `context.session_id`, or the only session if there's just one. With no sessions it's `not_found`, and with several it's `ambiguous`.
-- An empty window query selects the window that holds `context.block_id`, or else the active window of the session being searched. If several sessions are searched, it's `ambiguous` even with `context.block_id` set, and `candidates` lists the sessions to choose from.
+- An empty session query selects the caller's session, or the only session if there's just one. With no sessions it's `not_found`, and with several it's `ambiguous`.
+- An empty window query selects the window that holds `context.block_id`. If that block isn't set or is detached, it selects the active window of the session being searched. If several sessions are searched, because neither `scope.session` nor the context names one, it's `ambiguous`, and `candidates` lists the sessions to choose from.
 - An empty block query selects `context.block_id` if that block is among those searched. Otherwise it selects the focused block of the window an empty window query would choose. With `scope.window`, it ignores `context.block_id` and selects that window's focused block.
 - Block searches include detached blocks, which are running but aren't placed in any window. `scope.window` leaves them out. A block's `where` reads `window 2` or `detached`. When several sessions are searched, it names the session too, as in `window 2 of work`, and a window's `where` reads `in work`.
 - To look up a connected client, such as Rex.app, set `kinds` to `["client"]`. A client query matches a full ID, a label, or the end of an ID, since clients have no positions. Every connected client is searched, unless `scope.session` limits the search to clients attached to that session.
@@ -5139,6 +5621,59 @@ Example result:
   ]
 }
 ```
+
+## `com.superlogical.fs` Block Methods
+
+Blocks made by `com.superlogical.fs` provide these methods. Call each one with `session_id`, `block_id`,
+and its own arguments under `args`, as "Calling Block Methods" above describes.
+
+This creator makes blocks of these flavors:
+
+- `com.superlogical.fs.fs`
+
+### `com.superlogical.fs.download_begin`
+
+Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.
+
+Arguments under `args`:
+
+- `ref` (string, required): The ref for the download's data stream: download: followed by a UUID the client chooses, in canonical form.
+- `paths` (array of strings or null, required): The files and directories to send. Each is absolute, or starts with ~ for the home directory, or is relative to the block's working directory, and may be a pattern with *, ? and [...] as Go's filepath.Match reads them. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged, and \x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded. A path or pattern that matches nothing fails the request. Each match becomes one top-level entry of the tar, named after the last part of its path.
+- `recursive` (boolean): Send directories, with everything in them. Without it a directory among the matches fails the request.
+
+Result:
+
+- `ticket` (string, required): The single-use ticket for the download's data stream.
+- `expires_in_ms` (integer, required): How long the ticket stays valid after the server issues it, in milliseconds. A download whose stream has not arrived by then is given up.
+- `roots` (integer, required): How many top-level entries the tar will hold.
+- `entries` (integer, required): How many files, directories and symbolic links the tar will hold in all.
+- `size` (integer, required): How many bytes of file content the tar will hold.
+
+Notes:
+
+- Call it as `com.superlogical.fs.download_begin` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.fs.upload_begin`
+
+Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.
+
+Arguments under `args`:
+
+- `ref` (string, required): The ref for the upload's data stream: upload: followed by a UUID the client chooses, in canonical form.
+- `path` (string): Where the files go. If it is an existing directory, each top-level entry of the tar goes inside it. Otherwise the directory that would hold it must exist, the tar must have exactly one top-level entry, and that entry takes this name, replacing a file already there. A trailing separator says it must be a directory. Absolute, or starting with ~ for the home directory, or relative to the block's working directory. Empty means the working directory. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged, and \x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded.
+- `roots` (integer, required): How many top-level entries the tar will hold. At least 1.
+- `entries` (integer, required): How many files, directories and symbolic links the tar will hold in all, top-level entries included.
+- `size` (integer, required): How many bytes of file content the tar will hold. The upload is refused if the destination's filesystem has too little room for them.
+
+Result:
+
+- `ticket` (string, required): The single-use ticket for the upload's data stream.
+- `expires_in_ms` (integer, required): How long the ticket stays valid after the server issues it, in milliseconds. An upload whose stream has not arrived by then is given up.
+- `path` (string, required): The absolute path of the destination, for showing to people.
+
+Notes:
+
+- Call it as `com.superlogical.fs.upload_begin` with `session_id`, `block_id`, and this method's own arguments under `args`.
 
 ## `com.superlogical.onboarding` Block Methods
 
@@ -5256,12 +5791,12 @@ Notes:
 
 ### `com.superlogical.terminal.download_begin`
 
-Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. Only regular files can be downloaded.
+Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. On Windows, the path of a file URL such as /C:/x is accepted as well. Only regular files can be downloaded.
 
 Arguments under `args`:
 
 - `ref` (string, required): The data reference for the file's stream: download: followed by a new UUID in lower-case canonical form, which the client chooses.
-- `path` (string, required): The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory.
+- `path` (string, required): The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory. On Windows, /C:/x names C:\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \x, is on the drive of the working directory. Percent escapes are not decoded.
 - `if_none_match` (string): The version of the copy the client already has, from an earlier result for the same path. If the file still has it, the result has not_modified and no ticket.
 
 Result:
@@ -5333,11 +5868,11 @@ Notes:
 
 ### `com.superlogical.terminal.list_dir`
 
-List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it.
+List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. On Windows, the path of a file URL such as /C:/x is accepted as well.
 
 Arguments under `args`:
 
-- `path` (string): The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory.
+- `path` (string): The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory. On Windows, /C:/x names C:\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \x, is on the drive of the working directory. Percent escapes are not decoded.
 - `prefix` (string): Keep only entries whose names start with this text, ignoring case. Use it to narrow a listing that came back truncated.
 - `limit` (integer): The most entries to return. Zero, negative, or left out means 2000.
 - `files` (boolean): Include entries that aren't directories, such as files, and mark each with file set to true.
@@ -5452,6 +5987,36 @@ Result:
 Notes:
 
 - Call it as `com.superlogical.terminal.process` with `session_id`, `block_id`, and this method's own arguments under `args`.
+
+### `com.superlogical.terminal.program_resume_records`
+
+List the commands that programs in the terminal reported with OSC 7577 for starting them again after a restart. The record a restart would use is marked chosen. A trusted record also lists the environment variables a restart would set. Commands and variables can hold secrets, such as a token passed as a flag. It doesn't wake an idle terminal. To follow changes, call it once and then follow the program_resume_changed event.
+
+Arguments under `args`:
+
+None.
+
+Result:
+
+- `records` (array of objects, required): The terminal's records, newest report first. An empty array when it has none, including when the terminal doesn't support Program Resume.
+  - `owner` (object, required): The process the record belongs to. name is empty if the process exited before the server read its name.
+    - `pid` (integer, required): The process ID.
+    - `name` (string, required): The process's name, found the same way as name in the result of process. Compare it as well as pid, because the system reuses process IDs.
+  - `program` (string, required): The last element of the command's program, such as claude. Show it to name the record.
+  - `cwd` (string): The directory to run the command in. Left out when it isn't known, and the program then starts where a new shell would.
+  - `reported_at` (string, required): The time the report gave, as an RFC 3339 timestamp. For a detected record, the time the terminal detected the program.
+  - `source` (string): Where the record came from. Left out when the program reported the record itself. 'detected': the program never reported, and a trust rule with detect set named it while it ran in the terminal's foreground. Rex built the command from the command line the program was started with. Treat a value you don't know as a record that no report set, and show it like any other.
+  - `chosen` (boolean): True for the one record a restart of the terminal would resume. Left out for the others.
+  - `trusted` (boolean): True if Rex would run the command without asking the user first, because a trust rule names the start of it. Left out for a record that isn't trusted.
+  - `rule` (string): The name of the rule that trusts the record, such as claude. Set only when trusted is true.
+  - `untrusted_reason` (string): Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give.
+  - `command` (array of strings, required): The command that starts the program again, as a list of arguments that begins with the program. For a trusted record, it is the command a restart would run, which Rex builds from the rule and the command line the process was started with. Otherwise it is the reported command, or only the program's name for a detected record. It can hold a secret, such as a token passed as a flag, so don't log it.
+  - `reported_command` (array of strings): The command from the report, when it differs from command. Left out when they are the same. It can hold a secret, so don't log it.
+  - `env` (array of strings): The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it.
+
+Notes:
+
+- Call it as `com.superlogical.terminal.program_resume_records` with `session_id`, `block_id`, and this method's own arguments under `args`.
 
 ### `com.superlogical.terminal.program_status`
 
@@ -5662,8 +6227,10 @@ None.
 Result:
 
 - `flavor` (string, required): How the tunnel runs: dial or listen.
-- `target` (string): For a dial tunnel, the host and port it connects to. Left out for a listen tunnel.
-- `address` (string): For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0. Left out for a dial tunnel.
+- `target` (string): For a dial tunnel, the host and port it connects to, or the absolute path of the Unix socket it connects to. A path starts with a slash, which a host and port never do. Left out for a listen tunnel.
+- `address` (string): For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0, or the absolute path of the Unix socket it listens on. A path starts with a slash, which an IP address and port never do. Left out for a dial tunnel.
+- `requested_path` (string): For a tunnel on a Unix socket, the path option it was created with, exactly as it was sent. target or address holds the path the server resolved it to, which differs for a path that started with ~/. Left out for a tunnel on a TCP address.
+- `ssh_agent` (boolean): True for a listen tunnel that is the SSH agent of the terminals in its session. address holds the Unix socket the server chose for it. Left out otherwise.
 - `client_address` (string): For a dial tunnel, where the owner said it listens, if it said. Left out for a listen tunnel.
 - `client_target` (string): For a listen tunnel, where the owner said it connects to, if it said. Left out for a dial tunnel.
 - `last_owner` (string): The client that owned the tunnel most recently. It stays set after the tunnel loses its owner, as it does as soon as the owner's connection drops, so it can be the owner of a tunnel that has none now. Left out if the tunnel has had no owner since it was created or restored.

@@ -59,6 +59,67 @@ const terminalEvent = (name: string, payload: object) =>
     payload,
   });
 
+describe("idempotency keys", () => {
+  test("reach the wire from the operations that build their own request", () =>
+    runRexSdkTest((server) =>
+      Effect.gen(function* () {
+        handleAttach(server);
+        server.handle("session.create", () =>
+          Effect.succeed({ session_id: sessionId, initial_windows: [] }),
+        );
+        server.handle("session.new_split", () =>
+          Effect.succeed({ revision: 2, anchor_id: blockId, block_ids: [blockId], split_ids: [] }),
+        );
+        const rex = yield* RexSdk;
+        yield* rex.sessions.create({ label: "s", idempotencyKey: "create-1" });
+        yield* rex.blocks.splitBeside({
+          sessionId,
+          placement: "right",
+          idempotencyKey: "split-1",
+        });
+        expect(server.requestsFor("session.create")[0]?.payload).toEqual({
+          label: "s",
+          idempotency_key: "create-1",
+        });
+        expect(server.requestsFor("session.new_split")[0]?.payload).toMatchObject({
+          idempotency_key: "split-1",
+        });
+      }),
+    ));
+});
+
+describe("undoing a close", () => {
+  test("attaches again to a session that was destroyed and brought back", () =>
+    runRexSdkTest((server) =>
+      Effect.gen(function* () {
+        handleAttach(server);
+        server.handle("session.view", () => Effect.succeed(view(1)));
+        // As Rex does, the event goes out before the response.
+        server.handle("session.destroy", () =>
+          Effect.sync(() => {
+            server.emit({ type: "session_destroyed", payload: { session_id: sessionId } });
+            return {};
+          }),
+        );
+        server.handle("client.undo_close", () => Effect.succeed({ session_id: sessionId }));
+        const rex = yield* RexSdk;
+        yield* rex.sessions.view({ sessionId });
+        yield* rex.sessions.destroy({ sessionId, undoable: true });
+        const undone = yield* rex.clients.undoClose();
+        expect(undone.sessionId).toEqual(Option.some(sessionId));
+        yield* rex.sessions.view({ sessionId });
+        expect(server.requests().map((request) => request.method)).toEqual([
+          "session.attach",
+          "session.view",
+          "session.destroy",
+          "client.undo_close",
+          "session.attach",
+          "session.view",
+        ]);
+      }),
+    ));
+});
+
 describe("automatic attachment", () => {
   test("attaches once per session before session-scoped calls, sharing concurrent attaches", () =>
     runRexSdkTest((server) =>

@@ -13,6 +13,7 @@
  *
  * @since 0.1.0
  */
+import { randomUUID } from "node:crypto";
 import { Cause, Deferred, Duration, Effect, Option, Queue, Scope, Stream } from "effect";
 import type { IRexConfig } from "./rex-config.ts";
 import {
@@ -81,6 +82,71 @@ export interface RexBytesStream {
   readonly end: Effect.Effect<void, RexBytesStreamError>;
   /** Succeeds when the stream finished: the server closed it with 1000 after a half-close. */
   readonly done: Effect.Effect<void, RexBytesStreamError>;
+}
+
+/** Downloads stop when nothing arrives for this long, unless the caller sets `stallTimeout`. */
+export const defaultRexDownloadStallTimeout = Duration.seconds(30);
+
+/** How long to wait for Rex to confirm an upload after its last byte. */
+const uploadConfirmTimeout = Duration.seconds(120);
+
+/** Builds a fresh `download:` or `upload:` reference: the prefix and a lower-case UUID. */
+export function newRexTransferRef(prefix: "download" | "upload"): string {
+  return `${prefix}:${randomUUID()}`;
+}
+
+/**
+ * Sends an upload of exactly `size` bytes, half-closes, and waits for Rex to confirm it.
+ *
+ * @param name - What is being sent, for error messages.
+ *
+ * @category utils
+ * @since 0.1.0
+ */
+export function sendRexUpload<E>(
+  stream: RexBytesStream,
+  blockId: string,
+  name: string,
+  size: number,
+  chunks: Stream.Stream<Uint8Array, E>,
+): Effect.Effect<void, RexBytesStreamError | E> {
+  return Effect.gen(function* () {
+    let sent = 0;
+    yield* Stream.runForEach(chunks, (chunk) =>
+      Effect.gen(function* () {
+        sent += chunk.length;
+        if (sent > size) {
+          return yield* new RexTransferIncomplete(
+            blockId,
+            `${name} has more than the ${size} bytes it declared`,
+          );
+        }
+        yield* stream.write(chunk);
+      }),
+    );
+    if (sent !== size) {
+      return yield* new RexTransferIncomplete(
+        blockId,
+        `${name} has ${sent} bytes, not the ${size} it declared`,
+      );
+    }
+    yield* confirmRexUpload(stream, blockId);
+  });
+}
+
+/** Half-closes an upload and waits for Rex to confirm that everything arrived. */
+export function confirmRexUpload(
+  stream: RexBytesStream,
+  blockId: string,
+): Effect.Effect<void, RexBytesStreamError> {
+  return stream.end.pipe(
+    Effect.andThen(stream.done),
+    Effect.timeoutOrElse({
+      duration: uploadConfirmTimeout,
+      orElse: () =>
+        Effect.fail(new RexTransferStalled(blockId, Duration.toMillis(uploadConfirmTimeout))),
+    }),
+  );
 }
 
 /**

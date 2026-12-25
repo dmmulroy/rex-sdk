@@ -93,6 +93,16 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                   }
                 ]
               },
+              "tiledZoomedBlockId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "layers": {
                 "type": "array",
                 "items": {
@@ -383,6 +393,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
               "label",
               "focusedBlockId",
               "zoomedBlockId",
+              "tiledZoomedBlockId",
               "layers"
             ]
           }
@@ -621,6 +632,25 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ]
                       }
                     },
                     "size": {
@@ -1337,7 +1367,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "server_status",
-    "description": "The server's identity, session count, configuration, and Tailscale status.",
+    "description": "The server's identity, session count, configuration, Tailscale status, and paired devices.",
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": false
@@ -1512,6 +1542,132 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
             }
           ]
         },
+        "pairing": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "error": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "openUntil": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "request": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "deviceId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "requestedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "deviceId",
+                        "name",
+                        "code",
+                        "requestedAt"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pairedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "connected": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "pairedAt",
+                      "connected"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "error",
+                "openUntil",
+                "request",
+                "devices"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "apiRevision": {
           "anyOf": [
             {
@@ -1603,6 +1759,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "exitEmpty",
         "sessionCount",
         "tailscale",
+        "pairing",
         "apiRevision",
         "apiMinRevision",
         "config",
@@ -2771,6 +2928,453 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
     }
   },
   {
+    "name": "server_pairing_close",
+    "description": "Stop new devices from asking to pair; paired devices stay paired.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "pairing": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openUntil": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deviceId",
+                    "name",
+                    "code",
+                    "requestedAt"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "devices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pairedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "connected": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "pairedAt",
+                  "connected"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "error",
+            "openUntil",
+            "request",
+            "devices"
+          ]
+        }
+      },
+      "required": [
+        "pairing"
+      ]
+    }
+  },
+  {
+    "name": "server_pairing_reject",
+    "description": "Turn away the device that asked to pair (server_status pairing.request).",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string"
+        },
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "pairing": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openUntil": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deviceId",
+                    "name",
+                    "code",
+                    "requestedAt"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "devices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pairedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "connected": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "pairedAt",
+                  "connected"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "error",
+            "openUntil",
+            "request",
+            "devices"
+          ]
+        }
+      },
+      "required": [
+        "pairing"
+      ]
+    }
+  },
+  {
+    "name": "server_pairing_remove",
+    "description": "Unpair a device, so that it can no longer reach the server.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string"
+        },
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "pairing": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openUntil": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deviceId",
+                    "name",
+                    "code",
+                    "requestedAt"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "devices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pairedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "connected": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "pairedAt",
+                  "connected"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "error",
+            "openUntil",
+            "request",
+            "devices"
+          ]
+        }
+      },
+      "required": [
+        "pairing"
+      ]
+    }
+  },
+  {
     "name": "server_apple_grantFileAccess",
     "description": "Let the server read files a Mac app was given access to.",
     "annotations": {
@@ -2957,6 +3561,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "label": {
           "type": "string"
         },
+        "idempotencyKey": {
+          "type": "string"
+        },
         "initialWindows": {
           "type": "array",
           "items": {
@@ -3023,6 +3630,25 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ]
                       }
                     },
                     "size": {
@@ -3208,7 +3834,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "sessions_destroy",
-    "description": "Destroy a session and close every block in it.",
+    "description": "Destroy a session and close every block in it; with undoable, rex_clients_undoClose can bring it back for about a minute.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -3219,6 +3845,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "properties": {
         "sessionId": {
           "type": "string"
+        },
+        "undoable": {
+          "type": "boolean"
         },
         "requestTimeoutMs": {
           "type": "number"
@@ -3720,6 +4349,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "focus": {
           "type": "boolean"
         },
+        "idempotencyKey": {
+          "type": "string"
+        },
         "layout": {
           "allOf": [
             {
@@ -3784,6 +4416,25 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ]
                       }
                     },
                     "size": {
@@ -3954,7 +4605,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "windows_close",
-    "description": "Close a window, or the active one, and every block in it.",
+    "description": "Close a window, or the active one, and every block in it; with undoable, rex_clients_undoClose can reopen it for about a minute.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -3968,6 +4619,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         },
         "windowId": {
           "type": "string"
+        },
+        "undoable": {
+          "type": "boolean"
         },
         "requestTimeoutMs": {
           "type": "number"
@@ -4148,6 +4802,59 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
     }
   },
   {
+    "name": "windows_transfer",
+    "description": "Move a window, with its blocks still running, to another session.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "windowId": {
+          "type": "string"
+        },
+        "toSessionId": {
+          "type": "string"
+        },
+        "beforeWindowId": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "boolean"
+        },
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "sessionId",
+        "windowId",
+        "toSessionId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "number"
+        },
+        "toRevision": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "revision",
+        "toRevision"
+      ]
+    }
+  },
+  {
     "name": "windows_setLabel",
     "description": "Set a window's label; an empty label restores the default.",
     "annotations": {
@@ -4236,6 +4943,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "focus": {
           "type": "boolean"
         },
+        "idempotencyKey": {
+          "type": "string"
+        },
         "layout": {
           "allOf": [
             {
@@ -4303,6 +5013,25 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ]
                       }
                     },
                     "size": {
@@ -4504,6 +5233,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         },
         "options": {},
         "label": {
+          "type": "string"
+        },
+        "idempotencyKey": {
           "type": "string"
         },
         "requestTimeoutMs": {
@@ -4996,6 +5728,96 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
     }
   },
   {
+    "name": "blocks_focusBack",
+    "description": "Move focus back to where this user had it before, in any session unless limited; pass the returned cursor to keep stepping back.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "notSessionId": {
+          "type": "string"
+        },
+        "windowId": {
+          "type": "string"
+        },
+        "notWindowId": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "reversed": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windowId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blockId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reversed",
+        "cursor",
+        "sessionId",
+        "windowId",
+        "blockId"
+      ]
+    }
+  },
+  {
     "name": "blocks_resize",
     "description": "Move the border between two blocks to change their sizes.",
     "annotations": {
@@ -5476,7 +6298,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "blocks_close",
-    "description": "Close a block, or a window's focused block, ending its program.",
+    "description": "Close a block, or a window's focused block, ending its program; with undoable, rex_clients_undoClose can reopen it for about a minute.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -5495,6 +6317,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "type": "string"
         },
         "keepLast": {
+          "type": "boolean"
+        },
+        "undoable": {
           "type": "boolean"
         },
         "requestTimeoutMs": {
@@ -5670,6 +6495,9 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "focus": {
           "type": "boolean"
         },
+        "idempotencyKey": {
+          "type": "string"
+        },
         "layout": {
           "allOf": [
             {
@@ -5736,6 +6564,25 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean",
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ]
                       }
                     },
                     "size": {
@@ -7992,7 +8839,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "tunnels_createDial",
-    "description": "Create a detached tunnel block that connects to a fixed host and port; place it with rex_blocks_move.",
+    "description": "Create a detached tunnel block that connects to a fixed host and port, or a Unix socket path; place it with rex_blocks_move.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
@@ -8018,14 +8865,13 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
               "minimum": 0,
               "maximum": 65535
             },
+            "path": {
+              "type": "string"
+            },
             "clientAddress": {
               "type": "string"
             }
           },
-          "required": [
-            "host",
-            "port"
-          ],
           "additionalProperties": true
         },
         "requestTimeoutMs": {
@@ -8056,7 +8902,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "tunnels_createListen",
-    "description": "Create a detached tunnel block that accepts connections on an address and port; place it with rex_blocks_move.",
+    "description": "Create a detached tunnel block that accepts connections on an address and port, or a Unix socket path; place it with rex_blocks_move.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
@@ -8082,13 +8928,16 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
               "minimum": 0,
               "maximum": 65535
             },
+            "path": {
+              "type": "string"
+            },
+            "sshAgent": {
+              "type": "boolean"
+            },
             "clientTarget": {
               "type": "string"
             }
           },
-          "required": [
-            "port"
-          ],
           "additionalProperties": true
         },
         "requestTimeoutMs": {
@@ -8170,6 +9019,26 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
             }
           ]
         },
+        "requestedPath": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sshAgent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "clientAddress": {
           "anyOf": [
             {
@@ -8208,6 +9077,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
         "flavor",
         "target",
         "address",
+        "requestedPath",
+        "sshAgent",
         "clientAddress",
         "clientTarget",
         "lastOwner",
@@ -9923,6 +10794,64 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
     }
   },
   {
+    "name": "clients_undoClose",
+    "description": "Reopen the block, window, or session this client closed most recently with undoable: true.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windowId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blockId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "sessionId",
+        "windowId",
+        "blockId"
+      ]
+    }
+  },
+  {
     "name": "clients_reply",
     "description": "Answer a client_call_requested or client_perform_requested event.",
     "annotations": {
@@ -10063,7 +10992,7 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
   },
   {
     "name": "targets_resolve",
-    "description": "Resolve queries such as labels, window positions, or short IDs into IDs; each result says whether it matched one thing, nothing, or several.",
+    "description": "Resolve queries such as labels, window positions, or short IDs into IDs, or, with kinds: [\"session\"], a full block ID into the session that holds it; each result says whether it matched one thing, nothing, or several.",
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": false

@@ -117,6 +117,12 @@ export interface ITerminalService extends IRexFileTransfer {
   /** `com.superlogical.terminal.program_status`: statuses programs reported with OSC 7501, such as working or blocked. */
   readonly programStatus: RexBlockNoArgsOperation<"com.superlogical.terminal.program_status">;
   /**
+   * `com.superlogical.terminal.program_resume_records`: the commands programs reported with OSC
+   * 7577 for starting them again after a restart. Commands and variables can hold secrets, so
+   * don't log them. The `program_resume_changed` event reports changes without them.
+   */
+  readonly programResumeRecords: RexBlockNoArgsOperation<"com.superlogical.terminal.program_resume_records">;
+  /**
    * `com.superlogical.terminal.ports`: the TCP ports programs in the terminal listen on, and the
    * processes that hold them. A truncated result names a blob to read the rest with `blobRead`.
    */
@@ -461,6 +467,11 @@ export const makeTerminalService = Effect.gen(function* () {
       control,
       attachments,
       "com.superlogical.terminal.clipboard_read",
+    ),
+    programResumeRecords: rexBlockNoArgsOperation(
+      control,
+      attachments,
+      "com.superlogical.terminal.program_resume_records",
     ),
     programStatus: rexBlockNoArgsOperation(
       control,

@@ -1,6 +1,160 @@
 {
   "creators": [
     {
+      "name": "com.superlogical.fs",
+      "title": "Files",
+      "description": "Copies files and directories between this machine and a client.",
+      "host_id": "9499c95d-491a-425b-8755-f68e4b4bfd47",
+      "flavors": [
+        {
+          "name": "fs",
+          "flavor": "com.superlogical.fs.fs",
+          "title": "Filesystem",
+          "description": "Acts as an interface to the filesystem where the block is running",
+          "options_schema": {
+            "type": "object",
+            "properties": {
+              "working_dir": {
+                "type": "string",
+                "description": "The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "api": {
+        "methods": {
+          "download_begin": {
+            "description": "Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "description": "The ref for the download's data stream: download: followed by a UUID the client chooses, in canonical form."
+                },
+                "paths": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The files and directories to send. Each is absolute, or starts with ~ for the home directory, or is relative to the block's working directory, and may be a pattern with *, ? and [...] as Go's filepath.Match reads them. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\\x, so the path from a file:///C:/x URL can be sent unchanged, and \\x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded. A path or pattern that matches nothing fails the request. Each match becomes one top-level entry of the tar, named after the last part of its path."
+                },
+                "recursive": {
+                  "type": "boolean",
+                  "description": "Send directories, with everything in them. Without it a directory among the matches fails the request."
+                }
+              },
+              "required": [
+                "ref",
+                "paths"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "ticket": {
+                  "type": "string",
+                  "description": "The single-use ticket for the download's data stream."
+                },
+                "expires_in_ms": {
+                  "type": "integer",
+                  "description": "How long the ticket stays valid after the server issues it, in milliseconds. A download whose stream has not arrived by then is given up.",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "roots": {
+                  "type": "integer",
+                  "description": "How many top-level entries the tar will hold."
+                },
+                "entries": {
+                  "type": "integer",
+                  "description": "How many files, directories and symbolic links the tar will hold in all."
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "How many bytes of file content the tar will hold."
+                }
+              },
+              "required": [
+                "ticket",
+                "expires_in_ms",
+                "roots",
+                "entries",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "upload_begin": {
+            "description": "Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "description": "The ref for the upload's data stream: upload: followed by a UUID the client chooses, in canonical form."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Where the files go. If it is an existing directory, each top-level entry of the tar goes inside it. Otherwise the directory that would hold it must exist, the tar must have exactly one top-level entry, and that entry takes this name, replacing a file already there. A trailing separator says it must be a directory. Absolute, or starting with ~ for the home directory, or relative to the block's working directory. Empty means the working directory. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\\x, so the path from a file:///C:/x URL can be sent unchanged, and \\x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded."
+                },
+                "roots": {
+                  "type": "integer",
+                  "description": "How many top-level entries the tar will hold. At least 1."
+                },
+                "entries": {
+                  "type": "integer",
+                  "description": "How many files, directories and symbolic links the tar will hold in all, top-level entries included."
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "How many bytes of file content the tar will hold. The upload is refused if the destination's filesystem has too little room for them."
+                }
+              },
+              "required": [
+                "ref",
+                "roots",
+                "entries",
+                "size"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "ticket": {
+                  "type": "string",
+                  "description": "The single-use ticket for the upload's data stream."
+                },
+                "expires_in_ms": {
+                  "type": "integer",
+                  "description": "How long the ticket stays valid after the server issues it, in milliseconds. An upload whose stream has not arrived by then is given up.",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The absolute path of the destination, for showing to people."
+                }
+              },
+              "required": [
+                "ticket",
+                "expires_in_ms",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "com.superlogical.onboarding",
       "title": "Onboarding",
       "description": "A walkthrough that helps set up Rex, shown by the client.",
@@ -154,11 +308,11 @@
               },
               "interactive": {
                 "type": "boolean",
-                "description": "Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, so the program finds what the user's terminals find. They can print output or ask questions before the program starts. Only applies to command run through a shell."
+                "description": "Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, and runs the hooks of its first prompt, so the program starts with what a command typed at the user's prompt would have. They can print output or ask questions before the program starts. Only applies to command run through a shell."
               },
               "cwd": {
                 "type": "string",
-                "description": "The directory to start in. Empty, or a path that isn't a directory on the server's machine, starts in the user's home directory."
+                "description": "The directory to start in. If it's empty, doesn't exist on the server's machine, isn't a directory, or is a directory the server's user isn't allowed to enter, the terminal starts in the user's home directory."
               },
               "path_prepend": {
                 "type": [
@@ -169,6 +323,24 @@
                   "type": "string"
                 },
                 "description": "Directories to put at the front of the program's PATH, in this order. A login shell's startup files can still change PATH."
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables to set or remove for the program. A string sets a variable, a number sets it to the number's decimal text, and null or false removes it. The changes apply to the server's environment, and then Rex sets TERM, PWD, SHELL and the REX_ variables, and removes variables that other terminals set, such as TMUX. PATH is taken from here, with path_prepend in front. A login or interactive shell's startup files can still change any variable.",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "string",
+                        "number",
+                        "null"
+                      ]
+                    },
+                    {
+                      "const": false
+                    }
+                  ]
+                }
               },
               "size": {
                 "type": [
@@ -584,6 +756,88 @@
             ],
             "additionalProperties": false
           },
+          "program_resume_changed": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "owner": {
+                      "type": "object",
+                      "properties": {
+                        "pid": {
+                          "type": "integer",
+                          "description": "The process ID."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "The process's name, found the same way as name in the result of process. Compare it as well as pid, because the system reuses process IDs."
+                        }
+                      },
+                      "description": "The process the record belongs to. name is empty if the process exited before the server read its name.",
+                      "required": [
+                        "pid",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "program": {
+                      "type": "string",
+                      "description": "The last element of the command's program, such as claude. Show it to name the record."
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "description": "The directory to run the command in. Left out when it isn't known, and the program then starts where a new shell would."
+                    },
+                    "reported_at": {
+                      "type": "string",
+                      "description": "The time the report gave, as an RFC 3339 timestamp. For a detected record, the time the terminal detected the program.",
+                      "format": "date-time"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "Where the record came from. Left out when the program reported the record itself. 'detected': the program never reported, and a trust rule with detect set named it while it ran in the terminal's foreground. Rex built the command from the command line the program was started with. Treat a value you don't know as a record that no report set, and show it like any other."
+                    },
+                    "chosen": {
+                      "type": "boolean",
+                      "description": "True for the one record a restart of the terminal would resume. Left out for the others."
+                    },
+                    "trusted": {
+                      "type": "boolean",
+                      "description": "True if Rex would run the command without asking the user first, because a trust rule names the start of it. Left out for a record that isn't trusted."
+                    },
+                    "rule": {
+                      "type": "string",
+                      "description": "The name of the rule that trusts the record, such as claude. Set only when trusted is true."
+                    },
+                    "untrusted_reason": {
+                      "type": "string",
+                      "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                    }
+                  },
+                  "required": [
+                    "owner",
+                    "program",
+                    "reported_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The terminal's records, newest report first, as program_resume_records lists them but without command. Replace the list you have with this one."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why the list changed. 'report': a program reported, which set or replaced its record, and removed the oldest record if the terminal already had 8. 'clear': a program removed its record. 'rejected': a report broke a rule, or named a process that doesn't run in the terminal, and the record of the process it named was removed. 'owner_exited': records were removed about 2 seconds after their processes exited. 'rules_changed': a reload of init.lua changed whether a record is trusted, or the command a restart would run or the variables it would set, or removed a detected record that no rule names any more. 'detected': a detected record was set or replaced because the foreground program changed, or was removed because its program changed into one that no rule names. Replace your list whatever the reason, including one you don't know."
+              }
+            },
+            "description": "Sent when the terminal's Program Resume records change, such as when a program reports with OSC 7577 how to start it again. It holds the whole list, so replace the list you have, whatever the reason. It leaves out each record's command and environment variables, which can hold secrets. Call program_resume_records to read them.",
+            "required": [
+              "records",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
           "program_status_changed": {
             "type": "object",
             "properties": {
@@ -818,11 +1072,11 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name."
+                    "description": "How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name."
                   },
                   "transport": {
                     "type": "string",
-                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged."
+                    "description": "How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name."
                   },
                   "display": {
                     "type": "string",
@@ -1084,7 +1338,7 @@
             }
           },
           "download_begin": {
-            "description": "Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. Only regular files can be downloaded.",
+            "description": "Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. On Windows, the path of a file URL such as /C:/x is accepted as well. Only regular files can be downloaded.",
             "input_schema": {
               "type": "object",
               "properties": {
@@ -1094,7 +1348,7 @@
                 },
                 "path": {
                   "type": "string",
-                  "description": "The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory."
+                  "description": "The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory. On Windows, /C:/x names C:\\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \\x, is on the drive of the working directory. Percent escapes are not decoded."
                 },
                 "if_none_match": {
                   "type": "string",
@@ -1284,13 +1538,13 @@
             }
           },
           "list_dir": {
-            "description": "List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it.",
+            "description": "List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. On Windows, the path of a file URL such as /C:/x is accepted as well.",
             "input_schema": {
               "type": "object",
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory."
+                  "description": "The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory. On Windows, /C:/x names C:\\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \\x, is on the drive of the working directory. Percent escapes are not decoded."
                 },
                 "prefix": {
                   "type": "string",
@@ -1740,6 +1994,111 @@
               },
               "required": [
                 "last_exit"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "program_resume_records": {
+            "description": "List the commands that programs in the terminal reported with OSC 7577 for starting them again after a restart. The record a restart would use is marked chosen. A trusted record also lists the environment variables a restart would set. Commands and variables can hold secrets, such as a token passed as a flag. It doesn't wake an idle terminal. To follow changes, call it once and then follow the program_resume_changed event.",
+            "input_schema": {
+              "type": "object",
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "records": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "owner": {
+                        "type": "object",
+                        "properties": {
+                          "pid": {
+                            "type": "integer",
+                            "description": "The process ID."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The process's name, found the same way as name in the result of process. Compare it as well as pid, because the system reuses process IDs."
+                          }
+                        },
+                        "description": "The process the record belongs to. name is empty if the process exited before the server read its name.",
+                        "required": [
+                          "pid",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "program": {
+                        "type": "string",
+                        "description": "The last element of the command's program, such as claude. Show it to name the record."
+                      },
+                      "cwd": {
+                        "type": "string",
+                        "description": "The directory to run the command in. Left out when it isn't known, and the program then starts where a new shell would."
+                      },
+                      "reported_at": {
+                        "type": "string",
+                        "description": "The time the report gave, as an RFC 3339 timestamp. For a detected record, the time the terminal detected the program.",
+                        "format": "date-time"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "Where the record came from. Left out when the program reported the record itself. 'detected': the program never reported, and a trust rule with detect set named it while it ran in the terminal's foreground. Rex built the command from the command line the program was started with. Treat a value you don't know as a record that no report set, and show it like any other."
+                      },
+                      "chosen": {
+                        "type": "boolean",
+                        "description": "True for the one record a restart of the terminal would resume. Left out for the others."
+                      },
+                      "trusted": {
+                        "type": "boolean",
+                        "description": "True if Rex would run the command without asking the user first, because a trust rule names the start of it. Left out for a record that isn't trusted."
+                      },
+                      "rule": {
+                        "type": "string",
+                        "description": "The name of the rule that trusts the record, such as claude. Set only when trusted is true."
+                      },
+                      "untrusted_reason": {
+                        "type": "string",
+                        "description": "Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give."
+                      },
+                      "command": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The command that starts the program again, as a list of arguments that begins with the program. For a trusted record, it is the command a restart would run, which Rex builds from the rule and the command line the process was started with. Otherwise it is the reported command, or only the program's name for a detected record. It can hold a secret, such as a token passed as a flag, so don't log it."
+                      },
+                      "reported_command": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The command from the report, when it differs from command. Left out when they are the same. It can hold a secret, so don't log it."
+                      },
+                      "env": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it."
+                      }
+                    },
+                    "required": [
+                      "owner",
+                      "program",
+                      "reported_at",
+                      "command"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The terminal's records, newest report first. An empty array when it has none, including when the terminal doesn't support Program Resume."
+                }
+              },
+              "required": [
+                "records"
               ],
               "additionalProperties": false
             }
@@ -2217,29 +2576,29 @@
           "name": "dial",
           "flavor": "com.superlogical.tunnel.dial",
           "title": "Dial tunnel",
-          "description": "Connects to a fixed host and port for each stream the owner opens, like ssh -L.",
+          "description": "Connects to a fixed host and port, or a Unix socket, for each stream the owner opens, like ssh -L.",
           "options_schema": {
             "type": "object",
             "properties": {
               "host": {
                 "type": "string",
-                "description": "The host to connect to, as a name or an IP address. Required."
+                "description": "The host to connect to, as a name or an IP address. Required unless path is given."
               },
               "port": {
                 "type": "integer",
-                "description": "The port to connect to, from 1 to 65535. Required.",
+                "description": "The port to connect to, from 1 to 65535. Required unless path is given.",
                 "minimum": 0,
                 "maximum": 65535
+              },
+              "path": {
+                "type": "string",
+                "description": "The Unix socket to connect to, in place of host and port. An absolute path, or one that starts with ~/ for the home directory of the account the server runs as. The socket need not exist until a connection is made. Not supported by a server on Windows."
               },
               "client_address": {
                 "type": "string",
                 "description": "Where the owner listens for the connections it sends through the tunnel, such as 127.0.0.1:8080, for showing to people. The info method reports it; the block does nothing else with it. Up to 255 bytes."
               }
             },
-            "required": [
-              "host",
-              "port"
-            ],
             "additionalProperties": false
           }
         },
@@ -2247,7 +2606,7 @@
           "name": "listen",
           "flavor": "com.superlogical.tunnel.listen",
           "title": "Listen tunnel",
-          "description": "Listens on an address and has the owner connect each accepted connection onward, like ssh -R.",
+          "description": "Listens on an address or a Unix socket and has the owner connect each accepted connection onward, like ssh -R.",
           "options_schema": {
             "type": "object",
             "properties": {
@@ -2261,14 +2620,19 @@
                 "minimum": 0,
                 "maximum": 65535
               },
+              "path": {
+                "type": "string",
+                "description": "The Unix socket to listen on, in place of address and port. An absolute path, or one that starts with ~/ for the home directory of the account the server runs as. The socket is created with mode 0600, and missing parent directories with mode 0700. A socket already at the path that nothing listens on is replaced; one that is in use, or any other kind of file, fails the create. The socket is removed when the tunnel closes. Not supported by a server on Windows."
+              },
+              "ssh_agent": {
+                "type": "boolean",
+                "description": "If true, the tunnel is the SSH agent of the terminals in its session, and address, port and path must be left out. The tunnel listens on a Unix socket the server chooses, which the info method reports. While it does, the SSH_AUTH_SOCK of every terminal in the session leads to it, including terminals that started before the tunnel. When the tunnel closes they use the server's own agent again, if it has one. The owner should connect each connection to an SSH agent. A session has one such tunnel at a time. Not supported by a server on Windows."
+              },
               "client_target": {
                 "type": "string",
                 "description": "Where the owner connects the connections the tunnel accepts, such as web:80, for showing to people. The info method reports it; the block does nothing else with it. Up to 255 bytes."
               }
             },
-            "required": [
-              "port"
-            ],
             "additionalProperties": false
           }
         }
@@ -2284,7 +2648,7 @@
               },
               "peer": {
                 "type": "string",
-                "description": "The IP address and port the connection came from."
+                "description": "The IP address and port the connection came from. Empty for a connection to a Unix socket, which has none."
               },
               "client": {
                 "type": "string",
@@ -2315,11 +2679,19 @@
                 },
                 "target": {
                   "type": "string",
-                  "description": "For a dial tunnel, the host and port it connects to. Left out for a listen tunnel."
+                  "description": "For a dial tunnel, the host and port it connects to, or the absolute path of the Unix socket it connects to. A path starts with a slash, which a host and port never do. Left out for a listen tunnel."
                 },
                 "address": {
                   "type": "string",
-                  "description": "For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0. Left out for a dial tunnel."
+                  "description": "For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0, or the absolute path of the Unix socket it listens on. A path starts with a slash, which an IP address and port never do. Left out for a dial tunnel."
+                },
+                "requested_path": {
+                  "type": "string",
+                  "description": "For a tunnel on a Unix socket, the path option it was created with, exactly as it was sent. target or address holds the path the server resolved it to, which differs for a path that started with ~/. Left out for a tunnel on a TCP address."
+                },
+                "ssh_agent": {
+                  "type": "boolean",
+                  "description": "True for a listen tunnel that is the SSH agent of the terminals in its session. address holds the Unix socket the server chose for it. Left out otherwise."
                 },
                 "client_address": {
                   "type": "string",

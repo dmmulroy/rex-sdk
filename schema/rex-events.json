@@ -1,17 +1,17 @@
 {
-  "$comment": "Hand-transcribed from the Event Reference in docs/research/rex-api-revision-18.md (API revision 18). The server publishes no JSON Schema for these events.",
-  "api_revision": 18,
+  "$comment": "Hand-transcribed from the Event Reference in docs/research/rex-api-revision-31.md (API revision 31). The server publishes no JSON Schema for these events.",
+  "api_revision": 31,
   "$defs": {
     "principal": {
       "type": "object",
       "properties": {
         "kind": {
           "type": "string",
-          "description": "How the server identified the client: peer, windows_peer, tailscale, or anonymous."
+          "description": "How the server identified the client: peer, windows_peer, tailscale, paired_device, or anonymous."
         },
         "transport": {
           "type": "string",
-          "description": "How the client first reached Rex: unix, named_pipe, tcp, or tailscale."
+          "description": "How the client first reached Rex: unix, named_pipe, tcp, tailscale, or pairing."
         },
         "display": {
           "type": "string",

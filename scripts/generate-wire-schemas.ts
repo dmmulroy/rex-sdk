@@ -15,6 +15,7 @@
  *   values and tells clients to tolerate unknown ones.
  * - Inputs (method arguments, block method arguments, flavor options) keep plain optional keys,
  *   strict enum literals, and numeric bounds, accept only finite numbers, and never send `null`.
+ *   A value of several primitive types, such as a terminal's `env` entry, becomes a union of them.
  * - A result's array of nullable arrays decodes each `null` to an empty array, as Go writes a
  *   nil inner slice as `null`.
  * - Fields named for an ID kind (`session_id`, `block_ids`, …) use the branded ID schemas. A
@@ -32,6 +33,7 @@ interface JsonSchemaNode {
   readonly items?: JsonSchemaNode;
   readonly additionalProperties?: boolean | JsonSchemaNode;
   readonly enum?: ReadonlyArray<string>;
+  readonly const?: string | number | boolean;
   readonly minimum?: number;
   readonly maximum?: number;
   readonly minItems?: number;
@@ -60,6 +62,7 @@ const JsonSchemaNode: Schema.Codec<JsonSchemaNode> = Schema.Struct({
     ]),
   ),
   enum: Schema.optionalKey(Schema.Array(Schema.String)),
+  const: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
   minimum: Schema.optionalKey(Schema.Number),
   maximum: Schema.optionalKey(Schema.Number),
   minItems: Schema.optionalKey(Schema.Number),
@@ -219,8 +222,16 @@ function valueSchema(
     const members = node.anyOf.map((member) => valueSchema(member, context, fieldName, indent));
     return `Schema.Union([${members.join(", ")}])`;
   }
+  if (node.const !== undefined) return `Schema.Literal(${JSON.stringify(node.const)})`;
   const types = typesOf(node).filter((type) => type !== "null");
   const [type] = types;
+  if (context.mode === "input" && types.length > 1) {
+    const { type: _types, ...rest } = node;
+    const members = types.map((member) =>
+      valueSchema({ ...rest, type: member }, context, fieldName, indent),
+    );
+    return `Schema.Union([${members.join(", ")}])`;
+  }
   if (types.length !== 1 || type === undefined) return "Schema.Json";
   switch (type) {
     case "string": {

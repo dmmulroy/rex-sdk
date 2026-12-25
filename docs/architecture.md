@@ -1,8 +1,8 @@
 # Rex SDK architecture
 
 `rex-sdk` is an Effect-native TypeScript SDK for the Rex server's control API. It targets **Rex
-API revision 18** only (`rex.control.v1`, `rex.data.terminal.v1`), verified against Rex
-`0.1.0-preview.21`. It follows the shape of `../herdr-sdk`: a yieldable aggregate of
+API revision 31** only (`rex.control.v1`, `rex.data.terminal.v1`), verified against Rex
+`0.1.0-preview.27`. It follows the shape of `../herdr-sdk`: a yieldable aggregate of
 namespace services over shared, scoped infrastructure.
 
 ## Sources of truth
@@ -11,7 +11,7 @@ namespace services over shared, scoped infrastructure.
 | -------------------------------------- | ---------------------------------------------------------------------- | --------------------------------- |
 | `schema/rex-api.json`                  | `GET /api/help`: every method's input and output JSON Schema           | `vp run fetch:rex-api`            |
 | `schema/rex-block-creators.json`       | `block_creator.list`: flavor options and block event schemas           | `vp run fetch:rex-api`            |
-| `docs/research/rex-api-revision-18.md` | `GET /llms.txt`: the protocol guide and event reference                | `vp run fetch:rex-api`            |
+| `docs/research/rex-api-revision-31.md` | `GET /llms.txt`: the protocol guide and event reference                | `vp run fetch:rex-api`            |
 | `schema/rex-events.json`               | Server and session event schemas, transcribed from the event reference | hand-written                      |
 | `src/generated/rex-wire-schemas.ts`    | Effect Schema codecs for all of the above                              | `vp run generate`                 |
 | `docs/research/rex-data-bytes-v1.md`   | Observed `rex.data.bytes.v1` contract; Rex doesn't document it         | hand-written; recheck on upgrades |
@@ -23,7 +23,7 @@ Never hand-edit the generated file or the fetched snapshots.
 
 ```text
 RexSdk                         rex-sdk.ts      aggregate of the namespaces below
-├── server, sessions, windows, blocks, layers, terminals, tunnels,
+├── server, sessions, windows, blocks, layers, terminals, files, tunnels,
 │   clients, events, targets, hosts, creators   *-service.ts
 │     └── rexMethodOperation / rexBlockMethodOperation   rex-operation.ts
 │           encode args → attach if needed → request → decode result
@@ -32,6 +32,7 @@ RexSdk                         rex-sdk.ts      aggregate of the namespaces below
 ├── openRexDataConnection      rex-data-connection.ts  /api/data handshake, tickets → HELLO, close codes
 │   ├── openRexTerminalStream  rex-terminal-stream.ts  rex.data.terminal.v1: resume + parser
 │   └── openRexBytesStream     rex-bytes-stream.ts     rex.data.bytes.v1: half-close, completion rule
+│       ├── FileService          file-service.ts       tars to and from filesystem blocks
 │       ├── makeRexFileTransfer  rex-file-transfer.ts  download, readFile, downloadToFile, pasteFiles
 │       └── bridgeSocketToStream rex-tunnel-forward.ts node:net ⇄ tunnel streams
 └── RexConfig                  rex-config.ts        endpoint, identity, deadlines, REX_* context
@@ -63,8 +64,8 @@ namespace. Each service also exports `make*`, `*LayerWithoutDependencies`, and `
   with `createConnection`, because `ws+unix:` URLs can't hold paths with spaces (macOS
   `Application Support`). Messages under 1 KiB are never compressed, so the hello and its
   reconnect token never are.
-- Opens lazily on first use. Sends `hello` with `api_revision` and `api_min_revision` 18 and
-  requires a `welcome` with protocol `rex.control.v1` and revision 18, otherwise it fails with
+- Opens lazily on first use. Sends `hello` with `api_revision` and `api_min_revision` 31 and
+  requires a `welcome` with protocol `rex.control.v1` and revision 31, otherwise it fails with
   `RexHandshakeError` or `RexUnsupportedApiRevision`.
 - Requests are correlated by `id`; responses may arrive in any order. Server error codes map to
   one tagged error each (`RexSessionNotFound`, `RexConflict`, …; unknown codes become
@@ -91,6 +92,11 @@ request whose payload names a `session_id` (except `session.attach`, `.attach_al
 `session.attach` once per session per connection, sharing concurrent attaches and retrying after
 a failed one. Explicit `sessions.attach`, `.detach`, `.attachAll`, and `.bootstrap` calls are
 recorded so the automatic tracking stays consistent.
+
+A destroyed session detaches every client, and `client.undo_close` can bring it back under the same
+ID with nobody attached. `RexAttachments` therefore forgets a session on `session_destroyed`,
+through `RexControl.observe`, which runs before the SDK reads the next message: by the time the
+response to `undoClose` arrives, the attachment is already forgotten.
 
 **Detach decision:** the SDK never detaches on its own. Attachments are cheap, belong to the
 connection, and end with it; detaching when one caller finishes would break other callers that
@@ -123,6 +129,12 @@ Data tickets never reach callers. `terminals.stream` asks for its own with `data
 `sessions.bootstrap` strips `dataTickets` from both its input and its result, at the type level
 and at runtime. File transfer methods that return tickets (`download_begin`, `upload_begin`) get
 SDK operations only with the streams that consume them.
+
+The same goes for other secrets revision 31 introduced. `server.pairing.open` returns a link with a
+one-time token and `terminals.programResumeRecords` returns commands and environment variables:
+callers get them, but the SDK never logs them, and the pi extension has no tool for either, because
+tool results stay in the transcript. It has none for `server.pairing.confirm` either, since a
+person must compare the code first.
 
 ## Data connections
 
@@ -165,6 +177,9 @@ terminal, held 60 seconds) can't expire unused. `readFile` collects it; `downloa
 temporary file beside the destination and renames it only when complete. `pasteFiles` is named
 for its side effect: Rex types the uploaded files' paths into the terminal, so the name says so.
 Files go one at a time in one batch, each with exactly its declared size.
+
+**Tars** (`file-service.ts`, on `files`): a filesystem block copies whole trees without a terminal.
+`downloadTar` and `uploadTar` carry the tar's bytes and leave building and unpacking to the caller.
 
 **Tunnels** (`rex-tunnel-forward.ts`, on `tunnels`): `openStream` opens `conn:<uuid>` on a dial
 tunnel; `connections` yields a listen tunnel's `connection_requested` events addressed to this

@@ -31,9 +31,9 @@ See [examples/project-workspace.ts](examples/project-workspace.ts) for a fuller 
 
 ## Compatibility
 
-- Rex API revision **18** only. The SDK checks the revision in the handshake and fails with
+- Rex API revision **31** only. The SDK checks the revision in the handshake and fails with
   `RexUnsupportedApiRevision` on any other.
-- Verified against Rex `0.1.0-preview.21`.
+- Verified against Rex `0.1.0-preview.27`.
 - Node.js 22.18 or newer; `effect` 4.1.
 
 ## Rex terms
@@ -50,14 +50,15 @@ See [examples/project-workspace.ts](examples/project-workspace.ts) for a fuller 
 
 | Namespace   | Highlights                                                                                                                                                                                 |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server`    | `status`, `version`, `whoami`, `reloadConfig`, `stop`, `tailscale.*`, `apple.*`                                                                                                            |
+| `server`    | `status`, `version`, `whoami`, `reloadConfig`, `stop`, `tailscale.*`, `pairing.*`, `apple.*`                                                                                               |
 | `sessions`  | `list`, `create` (with typed layouts), `destroy`, `view`, `watchView`, `attach`, `bootstrap`                                                                                               |
-| `windows`   | `create`, `close`, `focus`, `focusNext`, `move`, `setLabel`                                                                                                                                |
-| `blocks`    | `split`, `splitBeside`, `move`, `swap`, `zoom`, `float`, `focus*`, `resize`, `close`, `sendEvent`, `callMethod`                                                                            |
+| `windows`   | `create`, `close`, `focus`, `focusNext`, `move`, `transfer`, `setLabel`                                                                                                                    |
+| `blocks`    | `split`, `splitBeside`, `move`, `swap`, `zoom`, `float`, `focus*`, `focusBack`, `resize`, `close`, `sendEvent`, `callMethod`                                                               |
 | `layers`    | `create`, `close`, `raise`, `lower`, `resize`, `setState` (minimize or restore)                                                                                                            |
 | `terminals` | `write`, `writeLine`, `read`, `readTail`, `mark`, `waitForOutput`, `waitForQuiet`, `waitForExit`, `watch`, `activity`, `stream`, `readFile`, `downloadToFile`, `download`, `pasteFiles`, … |
+| `files`     | `create`, `downloadTar`, `uploadTar`: files and directories as tars, without a terminal                                                                                                    |
 | `tunnels`   | `forwardLocal` (like `ssh -L`), `forwardRemote` (like `ssh -R`), `openStream`, `connections`, `createDial`, `info`                                                                         |
-| `clients`   | `list`, `inspect`, `action`, `perform`, `key`, `keymap`, `servePerformRequests`, `serveCallRequests`                                                                                       |
+| `clients`   | `list`, `inspect`, `undoClose`, `action`, `perform`, `key`, `keymap`, `servePerformRequests`, `serveCallRequests`                                                                          |
 | `events`    | `stream`, `waitFor`                                                                                                                                                                        |
 | `targets`   | `resolve`, `complete`                                                                                                                                                                      |
 | `hosts`     | `list`, `put`, `remove`                                                                                                                                                                    |
@@ -129,7 +130,7 @@ Each failure is a tagged error, so you can recover with `Effect.catchTag`:
   `RexConnectionLost` means the request may have run. The SDK never resends it; check the state
   first.
 - **Streams**: `RexEventsLost`, `RexDataRejected`, `RexBlockClosed`, `RexDataStreamFailed`.
-- **Contract**: `RexInvalidResponse`, when the server's answer doesn't match API revision 18.
+- **Contract**: `RexInvalidResponse`, when the server's answer doesn't match API revision 31.
 
 ## pi extension
 

@@ -6,19 +6,22 @@
  * manage attachment to avoid that error. Attachments belong to the connection: a new
  * connection that does not resume the previous client starts with none.
  *
+ * A destroyed session detaches every client, and `client.undo_close` can bring it back under the
+ * same ID with nobody attached, so `session_destroyed` forgets the attachment.
+ *
  * Attaching to all sessions (`session.attach_all`) is tracked separately, with the widest
  * `event_scope` requested so far, because it decides which events the connection receives.
  *
  * @since 0.1.0
  */
-import { Context, Deferred, Effect, Exit, Layer } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Schema } from "effect";
 import { rexConfigLayer } from "./rex-config.ts";
 import {
   RexControl,
   rexControlLayerWithoutDependencies,
   type RexControlConnectionInfo,
 } from "./rex-control.ts";
-import type { SessionId } from "./rex-domain.ts";
+import { SessionId } from "./rex-domain.ts";
 import type { RexConfigurationError, RexRequestError } from "./rex-errors.ts";
 
 /**
@@ -65,6 +68,8 @@ export class RexAttachments extends Context.Service<RexAttachments, IRexAttachme
   "rex-sdk/RexAttachments",
 ) {}
 
+const decodeDestroyedSession = Schema.decodeUnknownOption(Schema.Struct({ session_id: SessionId }));
+
 const scopeRank: Readonly<Record<RexEventScope, number>> = { session: 1, all: 2 };
 
 /**
@@ -78,6 +83,12 @@ export const makeRexAttachments = Effect.gen(function* () {
   let generation = 0;
   const attached = new Map<SessionId, Deferred.Deferred<void, RexRequestError>>();
   let attachedToAll: RexEventScope | undefined;
+
+  yield* control.observe((event) => {
+    if (event.type !== "session_destroyed") return;
+    const destroyed = decodeDestroyedSession(event.payload);
+    if (Option.isSome(destroyed)) attached.delete(destroyed.value.session_id);
+  });
 
   /** Forgets attachments made on an earlier connection that this one did not resume. */
   const sync = (connection: RexControlConnectionInfo) => {

@@ -3,7 +3,7 @@
  * server, each with a model that predicts every request the SDK sends.
  *
  * Attachment: session-scoped calls (alone or concurrently), explicit attaches and detaches,
- * attaches the server refuses, and dropped connections that the server does or doesn't resume.
+ * attaches the server refuses, sessions destroyed (and brought back unattached), and dropped connections that the server does or doesn't resume.
  * The model keeps the set of sessions the current client is attached to; the SDK must send
  * exactly one `session.attach` for a session outside that set before using it, and none inside.
  *
@@ -45,6 +45,7 @@ const Command = Schema.Union([
   Schema.TaggedStruct("Attach", { session }),
   Schema.TaggedStruct("Detach", { session }),
   Schema.TaggedStruct("RefuseNextAttach", { session }),
+  Schema.TaggedStruct("Destroyed", { session }),
   Schema.TaggedStruct("Drop", {}),
 ]);
 type Command = typeof Command.Type;
@@ -174,6 +175,20 @@ describe("automatic attachment", () => {
                         refused.add(sessionOf(command.session));
                         serverRefuses.add(sessionOf(command.session));
                         break;
+                      case "Destroyed": {
+                        if (!open) break;
+                        const id = sessionOf(command.session);
+                        // Undoing the destroy brings the session back with no client attached.
+                        yield* Effect.scoped(
+                          Effect.gen(function* () {
+                            const events = yield* (yield* RexControl).subscribe;
+                            server.emit({ type: "session_destroyed", payload: { session_id: id } });
+                            yield* Queue.take(events);
+                          }),
+                        );
+                        attached.delete(id);
+                        break;
+                      }
                       case "Drop":
                         if (!open) break;
                         yield* dropConnection(server);

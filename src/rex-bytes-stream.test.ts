@@ -95,6 +95,73 @@ const echoes: RexTestServerBytesPeer = (connection: RexTestServerBytesConnection
 
 const lastStream = (server: IRexTestServer) => server.bytesStreams().at(-1);
 
+describe("filesystem blocks", () => {
+  test("download a tar with its totals, and fail when it ends without the end marker", () =>
+    runRexSdkTest((server) =>
+      Effect.gen(function* () {
+        handleAttach(server);
+        const serve = (peer: RexTestServerBytesPeer) =>
+          server.handle("com.superlogical.fs.download_begin", (payload) =>
+            Effect.sync(() => ({
+              ticket: server.issueBytesTicket(refOf(payload), peer),
+              expires_in_ms: 60_000,
+              roots: 1,
+              entries: 2,
+              size: 7,
+            })),
+          );
+        const rex = yield* RexSdk;
+        const download = Effect.scoped(
+          Effect.gen(function* () {
+            const result = yield* rex.files.downloadTar(target, {
+              paths: ["src"],
+              recursive: true,
+            });
+            const chunks = yield* Stream.runCollect(result.tar);
+            return { ...result, tar: Buffer.concat([...chunks]).toString() };
+          }),
+        );
+        serve(sendsFile(bytes("tar-"), bytes("bytes")));
+        expect(yield* download).toEqual({ roots: 1, entries: 2, size: 7, tar: "tar-bytes" });
+        serve((connection) => {
+          connection.send(bytes("tar-"));
+          connection.close(1000);
+        });
+        expect(failureTags(yield* Effect.exit(download))).toEqual(["RexTransferIncomplete"]);
+      }),
+    ));
+
+  test("upload a tar's bytes, half-close, and resolve once Rex confirms", () =>
+    runRexSdkTest((server) =>
+      Effect.gen(function* () {
+        handleAttach(server);
+        const received: Array<string> = [];
+        server.handle("com.superlogical.fs.upload_begin", (payload) =>
+          Effect.sync(() => ({
+            ticket: server.issueBytesTicket(refOf(payload), (connection) =>
+              connection.onMessage((chunk) => {
+                received.push(text(chunk));
+                if (chunk.length === 0) connection.close(1000);
+              }),
+            ),
+            expires_in_ms: 60_000,
+            path: "/srv/copy",
+          })),
+        );
+        const rex = yield* RexSdk;
+        const result = yield* rex.files.uploadTar(target, {
+          path: "copy",
+          roots: 1,
+          entries: 1,
+          size: 5,
+          tar: Stream.make(bytes("tar-"), bytes("bytes")),
+        });
+        expect(result).toEqual({ path: "/srv/copy" });
+        expect(received).toEqual(["tar-", "bytes", ""]);
+      }),
+    ));
+});
+
 describe("downloads", () => {
   test("stream the file's bytes, then end only after the end marker and a 1000 close", () =>
     runRexSdkTest((server) =>

@@ -1,8 +1,11 @@
 # `com.superlogical.terminal.blob_read` offsets (observed contract)
 
-The protocol guide documents `blob_read` (`rex-api-revision-18.md`) but not what it does with an
+The protocol guide documents `blob_read` (`rex-api-revision-31.md`) but not what it does with an
 `offset` that falls inside a character, or exactly how it measures `max_bytes`. This page records
 what a probe observed. It is **evidence, not a server snapshot**: recheck it on every Rex upgrade.
+
+The live suite (`src/rex-live.test.ts`), which relies on this contract, passes against Rex
+`0.1.0-preview.27` (API 31) as of 2026-12-25. The probe itself was not rerun.
 
 **Probe**: `blob_read` on a `format` result (`trim`, `unwrap`) at every offset of a short output
 with ASCII, `✓`, `€`, a real U+FFFD, `"`, `\`, `<`, `&`, `>`, and a tab, with `max_bytes` 0–8.

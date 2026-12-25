@@ -573,7 +573,8 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     name: "server_status",
     method: "server.status",
     readOnly: true,
-    description: "The server's identity, session count, configuration, and Tailscale status.",
+    description:
+      "The server's identity, session count, configuration, Tailscale status, and paired devices.",
     run: (rex, options) => rex.server.status(options),
   }),
   noInputMethod({
@@ -643,6 +644,25 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     description: "Change the server's Tailscale device name without signing in again.",
     run: (rex, input, options) => rex.server.tailscale.rename(input, options),
   }),
+  noInputMethod({
+    name: "server_pairing_close",
+    method: "server.pairing.close",
+    description: "Stop new devices from asking to pair; paired devices stay paired.",
+    run: (rex, options) => rex.server.pairing.close(options),
+  }),
+  method({
+    name: "server_pairing_reject",
+    method: "server.pairing.reject",
+    description: "Turn away the device that asked to pair (server_status pairing.request).",
+    run: (rex, input, options) => rex.server.pairing.reject(input, options),
+  }),
+  method({
+    name: "server_pairing_remove",
+    method: "server.pairing.remove",
+    destructive: true,
+    description: "Unpair a device, so that it can no longer reach the server.",
+    run: (rex, input, options) => rex.server.pairing.remove(input, options),
+  }),
   method({
     name: "server_apple_grantFileAccess",
     method: "server.apple.grant_file_access",
@@ -681,7 +701,8 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     name: "sessions_destroy",
     method: "session.destroy",
     destructive: true,
-    description: "Destroy a session and close every block in it.",
+    description:
+      "Destroy a session and close every block in it; with undoable, rex_clients_undoClose can bring it back for about a minute.",
     run: (rex, input, options) => rex.sessions.destroy(input, options),
   }),
   method({
@@ -734,7 +755,8 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     name: "windows_close",
     method: "session.close_window",
     destructive: true,
-    description: "Close a window, or the active one, and every block in it.",
+    description:
+      "Close a window, or the active one, and every block in it; with undoable, rex_clients_undoClose can reopen it for about a minute.",
     run: (rex, input, options) => rex.windows.close(input, options),
   }),
   method({
@@ -760,6 +782,12 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     method: "session.move_window",
     description: "Move a window in the session's window order.",
     run: (rex, input, options) => rex.windows.move(input, options),
+  }),
+  method({
+    name: "windows_transfer",
+    method: "session.transfer_window",
+    description: "Move a window, with its blocks still running, to another session.",
+    run: (rex, input, options) => rex.windows.transfer(input, options),
   }),
   method({
     name: "windows_setLabel",
@@ -840,6 +868,13 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     run: (rex, input, options) => rex.blocks.focusPrevious(input, options),
   }),
   method({
+    name: "blocks_focusBack",
+    method: "focus_history.reverse",
+    description:
+      "Move focus back to where this user had it before, in any session unless limited; pass the returned cursor to keep stepping back.",
+    run: (rex, input, options) => rex.blocks.focusBack(input, options),
+  }),
+  method({
     name: "blocks_resize",
     method: "session.resize_pane",
     description: "Move the border between two blocks to change their sizes.",
@@ -874,7 +909,8 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     name: "blocks_close",
     method: "block.close",
     destructive: true,
-    description: "Close a block, or a window's focused block, ending its program.",
+    description:
+      "Close a block, or a window's focused block, ending its program; with undoable, rex_clients_undoClose can reopen it for about a minute.",
     run: (rex, input, options) => rex.blocks.close(input, options),
   }),
   method({
@@ -1106,7 +1142,7 @@ export const rexToolOperations: readonly RexToolOperation[] = [
   operation({
     name: "tunnels_createDial",
     description:
-      "Create a detached tunnel block that connects to a fixed host and port; place it with rex_blocks_move.",
+      "Create a detached tunnel block that connects to a fixed host and port, or a Unix socket path; place it with rex_blocks_move.",
     fields: {
       sessionId: SessionId,
       label: Schema.optionalKey(Schema.String),
@@ -1118,7 +1154,7 @@ export const rexToolOperations: readonly RexToolOperation[] = [
   operation({
     name: "tunnels_createListen",
     description:
-      "Create a detached tunnel block that accepts connections on an address and port; place it with rex_blocks_move.",
+      "Create a detached tunnel block that accepts connections on an address and port, or a Unix socket path; place it with rex_blocks_move.",
     fields: {
       sessionId: SessionId,
       label: Schema.optionalKey(Schema.String),
@@ -1188,6 +1224,13 @@ export const rexToolOperations: readonly RexToolOperation[] = [
       "Ask another client, such as Rex.app, to perform one of its actions and wait for its answer.",
     run: (rex, input, options) => rex.clients.perform(input, options),
   }),
+  noInputMethod({
+    name: "clients_undoClose",
+    method: "client.undo_close",
+    description:
+      "Reopen the block, window, or session this client closed most recently with undoable: true.",
+    run: (rex, options) => rex.clients.undoClose(options),
+  }),
   method({
     name: "clients_reply",
     method: "client.reply",
@@ -1235,7 +1278,7 @@ export const rexToolOperations: readonly RexToolOperation[] = [
     method: "target.resolve",
     readOnly: true,
     description:
-      "Resolve queries such as labels, window positions, or short IDs into IDs; each result says whether it matched one thing, nothing, or several.",
+      'Resolve queries such as labels, window positions, or short IDs into IDs, or, with kinds: ["session"], a full block ID into the session that holds it; each result says whether it matched one thing, nothing, or several.',
     run: (rex, input, options) => rex.targets.resolve(input, options),
   }),
   operation({
@@ -1301,6 +1344,13 @@ export const rexToolExclusions: Readonly<Record<string, string>> = {
   "terminals.watch": "a stream; use rex_terminals_waitForOutput",
   "terminals.download": "a scoped byte stream; use rex_terminals_readFile",
   "terminals.downloadToFile": "needs a local file system service; use rex_terminals_readFile",
+  "terminals.programResumeRecords":
+    "its commands and environment can hold secrets, which would stay in the transcript",
+  "server.pairing.open": "its link holds a secret token, which would stay in the transcript",
+  "server.pairing.confirm": "a person must compare the code on the device first",
+  "files.create": "a filesystem block is useful only with the tar streams below",
+  "files.downloadTar": "a scoped byte stream; use rex_terminals_readFile",
+  "files.uploadTar": "a byte stream",
   "tunnels.openStream": "a scoped byte stream",
   "tunnels.connections": "a stream",
   "tunnels.forwardLocal": "a forward lives only as long as its scope",

@@ -70,8 +70,8 @@
     ]
   },
   "rex": {
-    "apiRevision": 18,
-    "serverVersion": "0.1.0-preview.21",
-    "serverCommit": "202b1b3fc0219883112258a8d0f9f95e2d47daa9"
+    "apiRevision": 31,
+    "serverVersion": "0.1.0-preview.27",
+    "serverCommit": "e48af6d4128c107af629ecf395bd41f43d8d3670"
   }
 }

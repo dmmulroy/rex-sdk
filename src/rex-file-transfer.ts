@@ -9,32 +9,30 @@
  * @since 0.1.0
  */
 import { randomUUID } from "node:crypto";
-import { Duration, Effect, FileSystem, Option, Scope, Stream } from "effect";
+import { Effect, FileSystem, Option, Scope, Stream } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import type { IRexAttachments } from "./rex-attachments.ts";
-import { openRexBytesStream, type RexBytesStreamLimits } from "./rex-bytes-stream.ts";
+import {
+  defaultRexDownloadStallTimeout,
+  newRexTransferRef,
+  openRexBytesStream,
+  sendRexUpload,
+  type RexBytesStreamLimits,
+} from "./rex-bytes-stream.ts";
 import type { IRexConfig } from "./rex-config.ts";
 import type { IRexControl, RexRequestOptions } from "./rex-control.ts";
 import { rexDataHelloFromTicket } from "./rex-data-connection.ts";
 import {
   RexInvalidResponse,
-  RexTransferIncomplete,
-  RexTransferStalled,
   type RexBytesStreamError,
   type RexDataError,
   type RexOperationError,
 } from "./rex-errors.ts";
 import { rexBlockMethodOperation, type RexBlockTarget } from "./rex-operation.ts";
 
-/** Downloads stop when nothing arrives for this long, unless the caller sets `stallTimeout`. */
-const defaultDownloadStallTimeout = Duration.seconds(30);
-
 /** `readFile` stops past this many bytes, unless the caller sets `maxBytes`. */
 const defaultReadFileMaxBytes = 64 * 1024 * 1024;
-
-/** How long to wait for Rex to confirm an upload after its last byte. */
-const uploadConfirmTimeout = Duration.seconds(120);
 
 /**
  * A file on a terminal's machine, as `download_begin` described it.
@@ -194,11 +192,6 @@ export interface IRexFileTransfer {
 
 const textEncoder = new TextEncoder();
 
-/** Builds a fresh `download:` or `upload:` reference: the prefix and a lower-case UUID. */
-function newRef(prefix: "download" | "upload"): string {
-  return `${prefix}:${randomUUID()}`;
-}
-
 function concatBytes(chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array {
   const bytes = new Uint8Array(length);
   let offset = 0;
@@ -236,7 +229,7 @@ export function makeRexFileTransfer(
       const reply = yield* downloadBegin(
         target,
         {
-          ref: newRef("download"),
+          ref: newRexTransferRef("download"),
           path,
           ...(options.ifNoneMatch === undefined ? {} : { ifNoneMatch: options.ifNoneMatch }),
         },
@@ -263,7 +256,7 @@ export function makeRexFileTransfer(
         "com.superlogical.terminal.download_begin",
         reply.ticket.value,
       );
-      const stallTimeout = options.stallTimeout ?? defaultDownloadStallTimeout;
+      const stallTimeout = options.stallTimeout ?? defaultRexDownloadStallTimeout;
       // A download ends with the server's half-close, then its close; bound that wait as well.
       const stream = yield* openRexBytesStream(config, hello, target.blockId, {
         maxBytes: options.maxBytes,
@@ -357,7 +350,7 @@ export function makeRexFileTransfer(
         const reply = yield* uploadBegin(
           target,
           {
-            ref: newRef("upload"),
+            ref: newRexTransferRef("upload"),
             name: file.name,
             size,
             ...Option.match(batch, {
@@ -376,36 +369,12 @@ export function makeRexFileTransfer(
           reply.ticket,
         );
         const stream = yield* openRexBytesStream(config, hello, target.blockId);
-        let sent = 0;
-        const chunks: Stream.Stream<Uint8Array, E> =
-          "stream" in file ? file.stream : Stream.fromIterable(Option.toArray(source));
-        yield* Stream.runForEach(chunks, (chunk) =>
-          Effect.gen(function* () {
-            sent += chunk.length;
-            if (sent > size) {
-              return yield* new RexTransferIncomplete(
-                target.blockId,
-                `${file.name} has more than the ${size} bytes it declared`,
-              );
-            }
-            yield* stream.write(chunk);
-          }),
-        );
-        if (sent !== size) {
-          return yield* new RexTransferIncomplete(
-            target.blockId,
-            `${file.name} has ${sent} bytes, not the ${size} it declared`,
-          );
-        }
-        yield* stream.end;
-        yield* stream.done.pipe(
-          Effect.timeoutOrElse({
-            duration: uploadConfirmTimeout,
-            orElse: () =>
-              Effect.fail(
-                new RexTransferStalled(target.blockId, Duration.toMillis(uploadConfirmTimeout)),
-              ),
-          }),
+        yield* sendRexUpload(
+          stream,
+          target.blockId,
+          file.name,
+          size,
+          "stream" in file ? file.stream : Stream.fromIterable(Option.toArray(source)),
         );
       }),
     );

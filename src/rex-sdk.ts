@@ -29,6 +29,11 @@ import {
   type IEventService,
 } from "./event-service.ts";
 import {
+  FileService,
+  fileServiceLayerWithoutDependencies,
+  type IFileService,
+} from "./file-service.ts";
+import {
   HostService,
   hostServiceLayerWithoutDependencies,
   type IHostService,
@@ -94,7 +99,7 @@ export interface IRexSdk {
   readonly config: IRexConfig;
   /** Pure constructors for branded IDs. */
   readonly ids: IRexIds;
-  /** Server identity, status, configuration, Tailscale, and macOS file access. */
+  /** Server identity, status, configuration, Tailscale, pairing, and macOS file access. */
   readonly server: IServerService;
   /** Sessions: create, destroy, attach, view, and watch. */
   readonly sessions: ISessionService;
@@ -106,6 +111,8 @@ export interface IRexSdk {
   readonly layers: ILayerService;
   /** Terminal blocks: type, read, wait for exit, and stream output. */
   readonly terminals: ITerminalService;
+  /** Filesystem blocks: copy files and directories to and from the server's machine as tars. */
+  readonly files: IFileService;
   /** Tunnel blocks that forward TCP connections between the server's machine and their owner. */
   readonly tunnels: ITunnelService;
   /** Connected clients such as Rex.app, and requests between clients. */
@@ -144,6 +151,7 @@ export const makeRexSdk = Effect.gen(function* () {
     blocks: yield* BlockService,
     layers: yield* LayerService,
     terminals: yield* TerminalService,
+    files: yield* FileService,
     tunnels: yield* TunnelService,
     clients: yield* ClientService,
     events: yield* EventService,
@@ -174,6 +182,7 @@ export const rexNamespaceServicesLayerWithoutDependencies = Layer.mergeAll(
   blockServiceLayerWithoutDependencies,
   layerServiceLayerWithoutDependencies,
   terminalServiceLayerWithoutDependencies,
+  fileServiceLayerWithoutDependencies,
   tunnelServiceLayerWithoutDependencies,
   clientServiceLayerWithoutDependencies,
   eventServiceLayerWithoutDependencies,

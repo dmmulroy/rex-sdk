@@ -6,8 +6,9 @@
  * so a server whose answers drift from the snapshot fails here with `RexInvalidResponse`.
  * Set `REX_SDK_LIVE_SERVER` to use a server other than the default personal server.
  */
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -340,6 +341,69 @@ describe.runIf(live)("live Rex server", () => {
   );
 
   test(
+    "undo brings back a closed block and a destroyed session, still running",
+    () =>
+      runLive((rex, sessionId, blockId) =>
+        Effect.gen(function* () {
+          const target = { sessionId, blockId };
+          yield* rex.terminals.waitForOutput(target, /^rex-sdk-ready$/, { timeout: "10 seconds" });
+          yield* rex.blocks.splitBeside({ sessionId, anchorId: blockId, placement: "right" });
+          yield* rex.blocks.close({ sessionId, blockId, undoable: true });
+          expect((yield* rex.clients.undoClose()).blockId).toEqual(Option.some(blockId));
+
+          yield* rex.sessions.destroy({ sessionId, undoable: true });
+          expect((yield* rex.clients.undoClose()).sessionId).toEqual(Option.some(sessionId));
+          // The session is back with nobody attached; the SDK must attach again by itself.
+          yield* rex.terminals.writeLine(target, "still-running");
+          yield* rex.terminals.waitForOutput(target, /^still-running$/, { timeout: "10 seconds" });
+        }),
+      ),
+    30_000,
+  );
+
+  test(
+    "windows transfer between sessions, and focus steps back",
+    () =>
+      runLive((rex, sessionId, blockId) =>
+        Effect.gen(function* () {
+          const window = yield* rex.windows.create({
+            sessionId,
+            focus: true,
+            layout: rexLayout.terminal(),
+          });
+          yield* rex.blocks.focus({ sessionId, blockId });
+          yield* rex.blocks.focus({ sessionId, blockId: window.blockIds[0] ?? blockId });
+          const back = yield* rex.blocks.focusBack({ sessionId });
+          expect([back.reversed, back.blockId]).toEqual([true, Option.some(blockId)]);
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const other = yield* Effect.acquireRelease(
+                rex.sessions.create({ label: `rex-sdk-live-${Date.now().toString(36)}-to` }),
+                (session) => Effect.ignore(rex.sessions.destroy({ sessionId: session.sessionId })),
+              );
+              yield* rex.windows.transfer({
+                sessionId,
+                windowId: window.windowId,
+                toSessionId: other.sessionId,
+              });
+              const moved = yield* rex.sessions.view({ sessionId: other.sessionId });
+              expect(moved.windows.map((current) => current.windowId)).toContain(window.windowId);
+              const resolved = yield* rex.targets.resolve({
+                kinds: ["session"],
+                queries: [String(window.blockIds[0])],
+              });
+              expect(
+                resolved.results.map((result) => Option.flatMap(result.target, (t) => t.sessionId)),
+              ).toEqual([Option.some(other.sessionId)]);
+            }),
+          );
+        }),
+      ),
+    30_000,
+  );
+
+  test(
     "waitForExit reports a program's exit code",
     () =>
       runLive((rex, sessionId, blockId) =>
@@ -448,6 +512,44 @@ describe.runIf(live)("live Rex server", () => {
             ?.replaceAll("\\ ", " ");
           expect(typed).toBeDefined();
           expect(readFileSync(typed ?? "", "utf8")).toBe("pasted by rex-sdk");
+        }),
+      ).finally(() => rmSync(directory, { recursive: true, force: true }));
+    },
+    30_000,
+  );
+
+  test.runIf(serverIsLocal)(
+    "copies directories as tars through a filesystem block",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "rex-sdk-live-fs-"));
+      mkdirSync(join(directory, "tree"));
+      writeFileSync(join(directory, "tree/a.txt"), "from rex-sdk");
+      return runLive((rex, sessionId) =>
+        Effect.gen(function* () {
+          const block = yield* rex.files.create({ sessionId, options: { workingDir: directory } });
+          const target = { sessionId, blockId: block.blockId };
+          const { tar, ...totals } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const result = yield* rex.files.downloadTar(target, {
+                paths: ["tree"],
+                recursive: true,
+              });
+              const chunks = yield* Stream.runCollect(result.tar);
+              return { ...result, tar: Buffer.concat([...chunks]) };
+            }),
+          );
+          expect(totals).toEqual({ roots: 1, entries: 2, size: 12 });
+          const listing = execFileSync("tar", ["-tf", "-"], { input: tar, encoding: "utf8" });
+          expect(listing).toContain("tree/a.txt");
+
+          const uploaded = yield* rex.files.uploadTar(target, {
+            path: "copy",
+            ...totals,
+            tar: Stream.make(new Uint8Array(tar)),
+          });
+          expect(uploaded.path.endsWith("/copy")).toBe(true);
+          expect(readFileSync(join(directory, "copy/a.txt"), "utf8")).toBe("from rex-sdk");
+          yield* rex.blocks.close(target);
         }),
       ).finally(() => rmSync(directory, { recursive: true, force: true }));
     },

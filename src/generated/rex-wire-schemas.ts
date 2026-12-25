@@ -39,9 +39,9 @@ export const ViewLayoutNode: Schema.Codec<ViewLayoutNode, ViewLayoutNodeEncoded>
 
 /** Who a client is, as the server identified it when it accepted the connection. */
 export const RexPrincipal = Schema.Struct({
-  /** How the server identified the client: peer, windows_peer, tailscale, or anonymous. */
+  /** How the server identified the client: peer, windows_peer, tailscale, paired_device, or anonymous. */
   kind: Schema.String,
-  /** How the client first reached Rex: unix, named_pipe, tcp, or tailscale. */
+  /** How the client first reached Rex: unix, named_pipe, tcp, tailscale, or pairing. */
   transport: Schema.String,
   /** A readable name for the client, such as uid 501. */
   display: Schema.String,
@@ -127,6 +127,8 @@ export const BlockCloseInput = Schema.Struct({
   windowId: Schema.optionalKey(WindowId),
   /** If true, fail rather than close the only block left in a window, counting floating layers. Ignored for detached blocks. */
   keepLast: Schema.optionalKey(Schema.Boolean),
+  /** If true, hold the block for about a minute so that the calling client can bring it back with client.undo_close. Send it when a person closed the block. It only has an effect for a client attached to the session, and for a block that is in a window and has started. */
+  undoable: Schema.optionalKey(Schema.Boolean),
 }).pipe(Schema.encodeKeys({ sessionId: "session_id", blockId: "block_id", windowId: "window_id", keepLast: "keep_last" }));
 /** Arguments of `block.close`: Close a block and end the program running in it. */
 export type BlockCloseInput = typeof BlockCloseInput.Type;
@@ -321,9 +323,9 @@ export const ClientInspectResult = Schema.Struct({
     })),
     /** Who the client is, as the server identified it when it accepted the connection. */
     principal: Schema.Struct({
-      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name. */
+      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name. */
       kind: Schema.String,
-      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged. */
+      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name. */
       transport: Schema.String,
       /** A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead. */
       display: Schema.String,
@@ -610,9 +612,9 @@ export const ClientListResult = Schema.Struct({
     })),
     /** Who the client is, as the server identified it when it accepted the connection. */
     principal: Schema.Struct({
-      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name. */
+      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name. */
       kind: Schema.String,
-      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged. */
+      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name. */
       transport: Schema.String,
       /** A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead. */
       display: Schema.String,
@@ -753,6 +755,23 @@ export const ClientSetScriptResult = Schema.Struct({
 /** Result of `client.set_script`. */
 export type ClientSetScriptResult = typeof ClientSetScriptResult.Type;
 
+/** Arguments of `client.undo_close`: Reopen what this client closed most recently, a pane, a window, or a session, if it can still be undone. */
+export const ClientUndoCloseInput = Schema.Struct({});
+/** Arguments of `client.undo_close`: Reopen what this client closed most recently, a pane, a window, or a session, if it can still be undone. */
+export type ClientUndoCloseInput = typeof ClientUndoCloseInput.Type;
+
+/** Result of `client.undo_close`. */
+export const ClientUndoCloseResult = Schema.Struct({
+  /** The session that holds what came back, or the session that came back. It may not be the session the client is showing. */
+  sessionId: Schema.OptionFromOptionalKey(SessionId),
+  /** The window that holds the reopened block, or the reopened window. It is that session's active window. For a session that came back, it is the session's active window, and is left out if the session has none. */
+  windowId: Schema.OptionFromOptionalKey(WindowId),
+  /** The reopened block, or the focused block of the reopened window. For a session that came back, it is the focused block of its active window. Left out if that window has no focused block. */
+  blockId: Schema.OptionFromOptionalKey(BlockId),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id", blockId: "block_id" }));
+/** Result of `client.undo_close`. */
+export type ClientUndoCloseResult = typeof ClientUndoCloseResult.Type;
+
 /** Arguments of `data.connect`: Get a one-time ticket for opening a data connection to a block. A data connection streams a block's content as it changes, such as a terminal's output. */
 export const DataConnectInput = Schema.Struct({
   /** The session that holds the block. The connection must be attached to it with session.attach or session.bootstrap. */
@@ -776,6 +795,38 @@ export const DataConnectResult = Schema.Struct({
 }).pipe(Schema.encodeKeys({ expiresInMs: "expires_in_ms" }));
 /** Result of `data.connect`. */
 export type DataConnectResult = typeof DataConnectResult.Type;
+
+/** Arguments of `focus_history.reverse`: Step back through the focus changes the calling principal made. */
+export const FocusHistoryReverseInput = Schema.Struct({
+  /** Only go back to a block in this session. The client must be attached to it. */
+  sessionId: Schema.optionalKey(SessionId),
+  /** Only go back to a block in another session than this one. */
+  notSessionId: Schema.optionalKey(SessionId),
+  /** Only go back to a block in this window. */
+  windowId: Schema.optionalKey(WindowId),
+  /** Only go back to a block in another window than this one. */
+  notWindowId: Schema.optionalKey(WindowId),
+  /** The cursor from an earlier result, to keep stepping back from where that call stopped. Leave it out to start from where focus is now. */
+  cursor: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", notSessionId: "not_session_id", windowId: "window_id", notWindowId: "not_window_id" }));
+/** Arguments of `focus_history.reverse`: Step back through the focus changes the calling principal made. */
+export type FocusHistoryReverseInput = typeof FocusHistoryReverseInput.Type;
+
+/** Result of `focus_history.reverse`. */
+export const FocusHistoryReverseResult = Schema.Struct({
+  /** Whether the call moved focus. False means no place the request allows was left to go back to, and the other fields are left out. */
+  reversed: Schema.Boolean,
+  /** Pass this as cursor in the next call to keep stepping back. */
+  cursor: Schema.OptionFromOptionalKey(Schema.Int),
+  /** The session that holds the block focus moved to. It may not be the session the client is showing. */
+  sessionId: Schema.OptionFromOptionalKey(SessionId),
+  /** The window that holds the block focus moved to. It is that session's active window. */
+  windowId: Schema.OptionFromOptionalKey(WindowId),
+  /** The block focus moved to. */
+  blockId: Schema.OptionFromOptionalKey(BlockId),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id", blockId: "block_id" }));
+/** Result of `focus_history.reverse`. */
+export type FocusHistoryReverseResult = typeof FocusHistoryReverseResult.Type;
 
 /** Arguments of `help.all`: Describe every method the server provides, including block methods. */
 export const HelpAllInput = Schema.Struct({});
@@ -980,9 +1031,233 @@ export const ServerConfigReloadResult = Schema.Struct({
 /** Result of `server.config_reload`. */
 export type ServerConfigReloadResult = typeof ServerConfigReloadResult.Type;
 
-/** Arguments of `server.status`: Get the server's identity, session count, configuration, and Tailscale status. */
+/** Arguments of `server.pairing.close`: Stop new devices from asking to pair. Paired devices stay paired. */
+export const ServerPairingCloseInput = Schema.Struct({});
+/** Arguments of `server.pairing.close`: Stop new devices from asking to pair. Paired devices stay paired. */
+export type ServerPairingCloseInput = typeof ServerPairingCloseInput.Type;
+
+/** Result of `server.pairing.close`. */
+export const ServerPairingCloseResult = Schema.Struct({
+  /** The pairing status after the call. */
+  pairing: Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" })),
+});
+/** Result of `server.pairing.close`. */
+export type ServerPairingCloseResult = typeof ServerPairingCloseResult.Type;
+
+/** Arguments of `server.pairing.confirm`: Pair the device that asked to pair, once it shows the same code. */
+export const ServerPairingConfirmInput = Schema.Struct({
+  /** The device_id of the request to confirm, from the pairing status. */
+  deviceId: Schema.String,
+}).pipe(Schema.encodeKeys({ deviceId: "device_id" }));
+/** Arguments of `server.pairing.confirm`: Pair the device that asked to pair, once it shows the same code. */
+export type ServerPairingConfirmInput = typeof ServerPairingConfirmInput.Type;
+
+/** Result of `server.pairing.confirm`. */
+export const ServerPairingConfirmResult = Schema.Struct({
+  /** The pairing status after the call. */
+  pairing: Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" })),
+});
+/** Result of `server.pairing.confirm`. */
+export type ServerPairingConfirmResult = typeof ServerPairingConfirmResult.Type;
+
+/** Arguments of `server.pairing.open`: Let one new device ask to pair with the server, and get the pairing link to show it. */
+export const ServerPairingOpenInput = Schema.Struct({
+  /** What the link calls this server, such as Studio. The device saves the server under this name. If left out, the server uses the machine's host name. Longer than 64 bytes is cut. */
+  name: Schema.optionalKey(Schema.String),
+});
+/** Arguments of `server.pairing.open`: Let one new device ask to pair with the server, and get the pairing link to show it. */
+export type ServerPairingOpenInput = typeof ServerPairingOpenInput.Type;
+
+/** Result of `server.pairing.open`. */
+export const ServerPairingOpenResult = Schema.Struct({
+  /** The pairing status after the call. */
+  pairing: Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" })),
+  /** The pairing link, such as rex://pair?a=…&n=Studio&t=…. Show it as a QR code or copy it to the new device. Every call returns a new link, and a device can use it to ask to pair only until pairing.open_until. Don't log it. */
+  link: Schema.String,
+});
+/** Result of `server.pairing.open`. */
+export type ServerPairingOpenResult = typeof ServerPairingOpenResult.Type;
+
+/** Arguments of `server.pairing.reject`: Turn away the device that asked to pair. */
+export const ServerPairingRejectInput = Schema.Struct({
+  /** The device_id of the request to reject, from the pairing status. */
+  deviceId: Schema.String,
+}).pipe(Schema.encodeKeys({ deviceId: "device_id" }));
+/** Arguments of `server.pairing.reject`: Turn away the device that asked to pair. */
+export type ServerPairingRejectInput = typeof ServerPairingRejectInput.Type;
+
+/** Result of `server.pairing.reject`. */
+export const ServerPairingRejectResult = Schema.Struct({
+  /** The pairing status after the call. */
+  pairing: Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" })),
+});
+/** Result of `server.pairing.reject`. */
+export type ServerPairingRejectResult = typeof ServerPairingRejectResult.Type;
+
+/** Arguments of `server.pairing.remove`: Unpair a device, so that it can no longer reach the server. */
+export const ServerPairingRemoveInput = Schema.Struct({
+  /** The id of the device to unpair, from the pairing status. */
+  deviceId: Schema.String,
+}).pipe(Schema.encodeKeys({ deviceId: "device_id" }));
+/** Arguments of `server.pairing.remove`: Unpair a device, so that it can no longer reach the server. */
+export type ServerPairingRemoveInput = typeof ServerPairingRemoveInput.Type;
+
+/** Result of `server.pairing.remove`. */
+export const ServerPairingRemoveResult = Schema.Struct({
+  /** The pairing status after the call. */
+  pairing: Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" })),
+});
+/** Result of `server.pairing.remove`. */
+export type ServerPairingRemoveResult = typeof ServerPairingRemoveResult.Type;
+
+/** Arguments of `server.status`: Get the server's identity, session count, configuration, and Tailscale and pairing status. */
 export const ServerStatusInput = Schema.Struct({});
-/** Arguments of `server.status`: Get the server's identity, session count, configuration, and Tailscale status. */
+/** Arguments of `server.status`: Get the server's identity, session count, configuration, and Tailscale and pairing status. */
 export type ServerStatusInput = typeof ServerStatusInput.Type;
 
 /** Result of `server.status`. */
@@ -1030,6 +1305,37 @@ export const ServerStatusResult = Schema.Struct({
     /** The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers. */
     controlUrl: Schema.OptionFromOptionalKey(Schema.String),
   }).pipe(Schema.encodeKeys({ dnsName: "dns_name", authUrl: "auth_url", tailnetName: "tailnet_name", allowTailnetMembers: "allow_tailnet_members", controlUrl: "control_url" }))),
+  /** The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed. */
+  pairing: Schema.OptionFromOptionalKey(Schema.Struct({
+    /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+    state: Schema.String,
+    /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+    error: Schema.OptionFromOptionalKey(Schema.String),
+    /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+    openUntil: Schema.OptionFromOptionalKey(Schema.String),
+    /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+    request: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+      deviceId: Schema.String,
+      /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+      code: Schema.String,
+      /** When the device asked, as an RFC 3339 timestamp. */
+      requestedAt: Schema.String,
+    }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+    /** The paired devices, oldest first. Left out when there are none. */
+    devices: optionalArrayFromNullOr(Schema.Struct({
+      /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+      id: Schema.String,
+      /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+      name: Schema.OptionFromOptionalKey(Schema.String),
+      /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+      pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+      /** True while the device has a connection to the server open. Left out when it has none. */
+      connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+    }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+  }).pipe(Schema.encodeKeys({ openUntil: "open_until" }))),
   /** The newest revision of the API the server supports. Left out when it is 0. */
   apiRevision: Schema.OptionFromOptionalKey(Schema.Int),
   /** The oldest revision of the API the server supports. Left out when it is 0. */
@@ -1302,7 +1608,7 @@ export type ServerVersionInput = typeof ServerVersionInput.Type;
 
 /** Result of `server.version`. */
 export const ServerVersionResult = Schema.Struct({
-  /** The version of Rex the server runs, as rex version prints it, such as 0.0.1780750825-g9a754d. */
+  /** The version of Rex the server runs, as rex version prints it, such as 1.2.0-snapshot.214. */
   rexVersion: Schema.String,
   /** The operating system and CPU the server was built for, such as darwin_arm64 or linux_amd64. */
   platform: Schema.String,
@@ -1329,9 +1635,9 @@ export type ServerWhoamiInput = typeof ServerWhoamiInput.Type;
 export const ServerWhoamiResult = Schema.Struct({
   /** How the server identified you when your connection opened. */
   principal: Schema.Struct({
-    /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name. */
+    /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name. */
     kind: Schema.String,
-    /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged. */
+    /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name. */
     transport: Schema.String,
     /** A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead. */
     display: Schema.String,
@@ -1392,8 +1698,10 @@ export const SessionAttachResult = Schema.Struct({
       label: Schema.OptionFromOptionalKey(Schema.String),
       /** The window's focused block, which receives typing while the window is active. Left out if the window has none. */
       focusedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
-      /** The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window. */
+      /** The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes. */
       zoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
+      /** The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes. */
+      tiledZoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
       /** The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window. */
       layers: arrayFromNullOr(Schema.Struct({
         /** The layer's ID. */
@@ -1440,7 +1748,7 @@ export const SessionAttachResult = Schema.Struct({
           owner: Schema.OptionFromOptionalNullOr(Schema.String, { onNoneEncoding: "omit" }),
         }).pipe(Schema.encodeKeys({ blockId: "block_id", creatorName: "creator_name", hostId: "host_id" }))),
       }).pipe(Schema.encodeKeys({ layerId: "layer_id" }))),
-    }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id" }))),
+    }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id", tiledZoomedBlockId: "tiled_zoomed_block_id" }))),
   }).pipe(Schema.encodeKeys({ sessionId: "session_id", activeWindowId: "active_window_id" })),
 }).pipe(Schema.encodeKeys({ clientId: "client_id" }));
 /** Result of `session.attach`. */
@@ -1471,7 +1779,7 @@ export type SessionAttachAllResult = typeof SessionAttachAllResult.Type;
 export const SessionBootstrapInput = Schema.Struct({
   /** Which events to receive. 'session' sends every session's events except block_event, plus session_created, session_destroyed, session_moved, and tailscale_status_changed. 'all' also sends block_event and the client events, such as client_joined. */
   eventScope: Schema.String,
-  /** The session to attach to, if it exists. Otherwise the server attaches the first session. Ignored when attach_session_ids is set. */
+  /** The session to attach to, if it exists. Otherwise the server attaches the first session it can. Ignored when attach_session_ids is set. */
   preferredSessionId: Schema.optionalKey(SessionId),
   /** The sessions to attach to, in order. Unknown and repeated IDs are skipped, and an empty list attaches none. Leave it out to let the server pick one. */
   attachSessionIds: Schema.optionalKey(Schema.Array(SessionId)),
@@ -1537,6 +1845,37 @@ export const SessionBootstrapResult = Schema.Struct({
       /** The control server the device uses, such as a Headscale server. Left out for Tailscale's own, while built-in Tailscale is off, and by older servers. */
       controlUrl: Schema.OptionFromOptionalKey(Schema.String),
     }).pipe(Schema.encodeKeys({ dnsName: "dns_name", authUrl: "auth_url", tailnetName: "tailnet_name", allowTailnetMembers: "allow_tailnet_members", controlUrl: "control_url" }))),
+    /** The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed. */
+    pairing: Schema.OptionFromOptionalKey(Schema.Struct({
+      /** 'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'. */
+      state: Schema.String,
+      /** Why pairing couldn't come online, such as no network. Left out when there is no problem. */
+      error: Schema.OptionFromOptionalKey(Schema.String),
+      /** Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early. */
+      openUntil: Schema.OptionFromOptionalKey(Schema.String),
+      /** The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject. */
+      request: Schema.OptionFromOptionalKey(Schema.Struct({
+        /** Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject. */
+        deviceId: Schema.String,
+        /** What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none. */
+        name: Schema.OptionFromOptionalKey(Schema.String),
+        /** Six digits that the device also shows. Confirm only if the device in hand shows the same code. */
+        code: Schema.String,
+        /** When the device asked, as an RFC 3339 timestamp. */
+        requestedAt: Schema.String,
+      }).pipe(Schema.encodeKeys({ deviceId: "device_id", requestedAt: "requested_at" }))),
+      /** The paired devices, oldest first. Left out when there are none. */
+      devices: optionalArrayFromNullOr(Schema.Struct({
+        /** Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove. */
+        id: Schema.String,
+        /** What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none. */
+        name: Schema.OptionFromOptionalKey(Schema.String),
+        /** When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it. */
+        pairedAt: Schema.OptionFromOptionalKey(Schema.String),
+        /** True while the device has a connection to the server open. Left out when it has none. */
+        connected: Schema.OptionFromOptionalKey(Schema.Boolean),
+      }).pipe(Schema.encodeKeys({ pairedAt: "paired_at" }))),
+    }).pipe(Schema.encodeKeys({ openUntil: "open_until" }))),
     /** The newest revision of the API the server supports. Left out when it is 0. */
     apiRevision: Schema.OptionFromOptionalKey(Schema.Int),
     /** The oldest revision of the API the server supports. Left out when it is 0. */
@@ -1572,7 +1911,7 @@ export const SessionBootstrapResult = Schema.Struct({
       label: Schema.String,
     }).pipe(Schema.encodeKeys({ sessionId: "session_id" }))),
   }),
-  /** The session the server chose and attached. Null if you sent attach_session_ids or there are no sessions. */
+  /** The session the server chose and attached. Null if you sent attach_session_ids, or if no session could be attached. */
   selectedSession: Schema.OptionFromNullOr(Schema.Struct({
     /** The session's entry from attach_all. */
     session: Schema.Struct({
@@ -1599,8 +1938,10 @@ export const SessionBootstrapResult = Schema.Struct({
         label: Schema.OptionFromOptionalKey(Schema.String),
         /** The window's focused block, which receives typing while the window is active. Left out if the window has none. */
         focusedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
-        /** The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window. */
+        /** The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes. */
         zoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
+        /** The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes. */
+        tiledZoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
         /** The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window. */
         layers: arrayFromNullOr(Schema.Struct({
           /** The layer's ID. */
@@ -1647,10 +1988,10 @@ export const SessionBootstrapResult = Schema.Struct({
             owner: Schema.OptionFromOptionalNullOr(Schema.String, { onNoneEncoding: "omit" }),
           }).pipe(Schema.encodeKeys({ blockId: "block_id", creatorName: "creator_name", hostId: "host_id" }))),
         }).pipe(Schema.encodeKeys({ layerId: "layer_id" }))),
-      }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id" }))),
+      }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id", tiledZoomedBlockId: "tiled_zoomed_block_id" }))),
     }).pipe(Schema.encodeKeys({ sessionId: "session_id", activeWindowId: "active_window_id" })),
   })),
-  /** The sessions attached from attach_session_ids, in the order requested. Sessions that don't exist are left out. */
+  /** The sessions attached from attach_session_ids, in the order requested. Sessions that don't exist are left out, and so may be sessions that are being destroyed. */
   attachedSessions: optionalArrayFromNullOr(Schema.Struct({
     /** The session's entry from attach_all. */
     session: Schema.Struct({
@@ -1677,8 +2018,10 @@ export const SessionBootstrapResult = Schema.Struct({
         label: Schema.OptionFromOptionalKey(Schema.String),
         /** The window's focused block, which receives typing while the window is active. Left out if the window has none. */
         focusedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
-        /** The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window. */
+        /** The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes. */
         zoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
+        /** The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes. */
+        tiledZoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
         /** The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window. */
         layers: arrayFromNullOr(Schema.Struct({
           /** The layer's ID. */
@@ -1725,7 +2068,7 @@ export const SessionBootstrapResult = Schema.Struct({
             owner: Schema.OptionFromOptionalNullOr(Schema.String, { onNoneEncoding: "omit" }),
           }).pipe(Schema.encodeKeys({ blockId: "block_id", creatorName: "creator_name", hostId: "host_id" }))),
         }).pipe(Schema.encodeKeys({ layerId: "layer_id" }))),
-      }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id" }))),
+      }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id", tiledZoomedBlockId: "tiled_zoomed_block_id" }))),
     }).pipe(Schema.encodeKeys({ sessionId: "session_id", activeWindowId: "active_window_id" })),
   })),
   /** A data ticket for each visible block in the returned views that matches an entry of the request's data_tickets. Call data.connect for a block that has none. */
@@ -1771,6 +2114,8 @@ export const SessionCloseWindowInput = Schema.Struct({
   sessionId: SessionId,
   /** The window to close. Leave it out to close the active window. Every block in it closes too. */
   windowId: Schema.optionalKey(WindowId),
+  /** If true, hold the window's blocks for about a minute so that the calling client can bring the window back with client.undo_close. Send it when a person closed the window. It only has an effect for a client attached to the session. */
+  undoable: Schema.optionalKey(Schema.Boolean),
 }).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id" }));
 /** Arguments of `session.close_window`: Close a window and every block in it. */
 export type SessionCloseWindowInput = typeof SessionCloseWindowInput.Type;
@@ -1794,7 +2139,9 @@ export const SessionCreateInput = Schema.Struct({
     /** The blocks to create in the window and how to arrange them. Required. Each node holds either block, with a flavor and optional options and label, or split, with direction, before, after, and an optional ratio. */
     layout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   }).pipe(Schema.encodeKeys({ windowLabel: "window_label" })))),
-}).pipe(Schema.encodeKeys({ initialWindows: "initial_windows" }));
+  /** A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response. */
+  idempotencyKey: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ initialWindows: "initial_windows", idempotencyKey: "idempotency_key" }));
 /** Arguments of `session.create`: Create a session, optionally with its first windows already in it. */
 export type SessionCreateInput = typeof SessionCreateInput.Type;
 
@@ -1885,6 +2232,8 @@ export type SessionDescribeBlockResult = typeof SessionDescribeBlockResult.Type;
 export const SessionDestroyInput = Schema.Struct({
   /** The session to destroy. Every block in it closes. */
   sessionId: SessionId,
+  /** If true, hold the session for about a minute, hidden, so that the calling client can bring it back with client.undo_close. Send it when a person destroyed the session. It only has an effect for a client attached to the session, and for a session that has a window. */
+  undoable: Schema.optionalKey(Schema.Boolean),
 }).pipe(Schema.encodeKeys({ sessionId: "session_id" }));
 /** Arguments of `session.destroy`: Destroy a session and close every block in it. */
 export type SessionDestroyInput = typeof SessionDestroyInput.Type;
@@ -2187,9 +2536,9 @@ export const SessionListClientsResult = Schema.Struct({
     clientId: ClientId,
     /** Who the client is, as the server identified it when it accepted the connection. */
     principal: Schema.Struct({
-      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name. */
+      /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name. */
       kind: Schema.String,
-      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged. */
+      /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name. */
       transport: Schema.String,
       /** A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead. */
       display: Schema.String,
@@ -2333,7 +2682,9 @@ export const SessionNewBlockInput = Schema.Struct({
   options: Schema.optionalKey(Schema.Json),
   /** The block's label, up to 128 characters. Defaults to the flavor's short name, such as shell. */
   label: Schema.optionalKey(Schema.String),
-}).pipe(Schema.encodeKeys({ sessionId: "session_id" }));
+  /** A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response. */
+  idempotencyKey: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", idempotencyKey: "idempotency_key" }));
 /** Arguments of `session.new_block`: Create a block without placing it in a window. Place it later with session.move_block. */
 export type SessionNewBlockInput = typeof SessionNewBlockInput.Type;
 
@@ -2368,7 +2719,9 @@ export const SessionNewLayerInput = Schema.Struct({
   layout: Schema.Record(Schema.String, Schema.Json),
   /** Whether to make the window active and focus the first new block. Defaults to false. */
   focus: Schema.optionalKey(Schema.Boolean),
-}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id" }));
+  /** A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response. */
+  idempotencyKey: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id", idempotencyKey: "idempotency_key" }));
 /** Arguments of `session.new_layer`: Create blocks in a new floating layer at the front of a window. */
 export type SessionNewLayerInput = typeof SessionNewLayerInput.Type;
 
@@ -2402,7 +2755,9 @@ export const SessionNewSplitInput = Schema.Struct({
   layout: Schema.Record(Schema.String, Schema.Json),
   /** Whether to make the anchor's window active and focus the first new block. Defaults to false. */
   focus: Schema.optionalKey(Schema.Boolean),
-}).pipe(Schema.encodeKeys({ sessionId: "session_id", anchorId: "anchor_id", windowId: "window_id" }));
+  /** A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response. */
+  idempotencyKey: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", anchorId: "anchor_id", windowId: "window_id", idempotencyKey: "idempotency_key" }));
 /** Arguments of `session.new_split`: Create blocks in a new split beside an existing block or split. */
 export type SessionNewSplitInput = typeof SessionNewSplitInput.Type;
 
@@ -2430,7 +2785,9 @@ export const SessionNewWindowInput = Schema.Struct({
   layout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   /** Whether to make the new window the active window. Defaults to true. A session with no active window always makes the new one active. */
   focus: Schema.optionalKey(Schema.Boolean),
-}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowLabel: "window_label" }));
+  /** A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response. */
+  idempotencyKey: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowLabel: "window_label", idempotencyKey: "idempotency_key" }));
 /** Arguments of `session.new_window`: Create a window and the blocks in its layout. It becomes the active window by default. */
 export type SessionNewWindowInput = typeof SessionNewWindowInput.Type;
 
@@ -2644,6 +3001,32 @@ export const SessionSwapBlocksResult = Schema.Struct({
 /** Result of `session.swap_blocks`. */
 export type SessionSwapBlocksResult = typeof SessionSwapBlocksResult.Type;
 
+/** Arguments of `session.transfer_window`: Move a window, with its blocks still running, to another session. */
+export const SessionTransferWindowInput = Schema.Struct({
+  /** The session that holds the window. */
+  sessionId: SessionId,
+  /** The window to move. */
+  windowId: WindowId,
+  /** The session to move the window to. It must be a different session. */
+  toSessionId: SessionId,
+  /** The window in the destination session to place it just before. Leave it out to put the window at the end. */
+  beforeWindowId: Schema.optionalKey(WindowId),
+  /** Whether to make the window the destination session's active window. Defaults to false. A session with no active window always makes it active. */
+  focus: Schema.optionalKey(Schema.Boolean),
+}).pipe(Schema.encodeKeys({ sessionId: "session_id", windowId: "window_id", toSessionId: "to_session_id", beforeWindowId: "before_window_id" }));
+/** Arguments of `session.transfer_window`: Move a window, with its blocks still running, to another session. */
+export type SessionTransferWindowInput = typeof SessionTransferWindowInput.Type;
+
+/** Result of `session.transfer_window`. */
+export const SessionTransferWindowResult = Schema.Struct({
+  /** The revision of the session the window left, after it left. */
+  revision: Schema.Int,
+  /** The revision of the destination session, after the window arrived. */
+  toRevision: Schema.Int,
+}).pipe(Schema.encodeKeys({ toRevision: "to_revision" }));
+/** Result of `session.transfer_window`. */
+export type SessionTransferWindowResult = typeof SessionTransferWindowResult.Type;
+
 /** Arguments of `session.view`: Get the session's windows, their layouts, and their blocks in one snapshot. */
 export const SessionViewInput = Schema.Struct({
   /** The session to act on. */
@@ -2670,8 +3053,10 @@ export const SessionViewResult = Schema.Struct({
     label: Schema.OptionFromOptionalKey(Schema.String),
     /** The window's focused block, which receives typing while the window is active. Left out if the window has none. */
     focusedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
-    /** The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window. */
+    /** The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes. */
     zoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
+    /** The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes. */
+    tiledZoomedBlockId: Schema.OptionFromOptionalNullOr(BlockId, { onNoneEncoding: "omit" }),
     /** The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window. */
     layers: arrayFromNullOr(Schema.Struct({
       /** The layer's ID. */
@@ -2718,7 +3103,7 @@ export const SessionViewResult = Schema.Struct({
         owner: Schema.OptionFromOptionalNullOr(Schema.String, { onNoneEncoding: "omit" }),
       }).pipe(Schema.encodeKeys({ blockId: "block_id", creatorName: "creator_name", hostId: "host_id" }))),
     }).pipe(Schema.encodeKeys({ layerId: "layer_id" }))),
-  }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id" }))),
+  }).pipe(Schema.encodeKeys({ windowId: "window_id", focusedBlockId: "focused_block_id", zoomedBlockId: "zoomed_block_id", tiledZoomedBlockId: "tiled_zoomed_block_id" }))),
 }).pipe(Schema.encodeKeys({ sessionId: "session_id", activeWindowId: "active_window_id" }));
 /** Result of `session.view`. */
 export type SessionViewResult = typeof SessionViewResult.Type;
@@ -2755,18 +3140,18 @@ export const TargetCompleteInput = Schema.Struct({
   kinds: Schema.Array(Schema.String),
   /** The text typed so far. It matches the start of labels (ignoring case), window positions, and short IDs. An empty prefix matches everything. */
   prefix: Schema.String,
-  /** Where the caller is. Only session_id is used: without scope.session, windows and blocks come from that session. */
+  /** Where the caller is. Only the caller's session is used, found from block_id or session_id as in target.resolve. Without scope.session, windows and blocks come from that session. */
   context: Schema.optionalKey(Schema.Struct({
-    /** The caller's session. Without scope.session, windows and blocks are searched only in this session, and an empty session query selects it. */
+    /** The caller's session. It's used only when block_id is left out or no longer names an open block. Without scope.session, windows and blocks are searched only in the caller's session, and an empty session query selects it. */
     sessionId: Schema.optionalKey(SessionId),
-    /** The caller's block, such as the terminal a script runs in. In target.resolve, empty block and window queries default to it and its window. */
+    /** The caller's block, such as the terminal a script runs in. The session that holds it is the caller's session, even if session_id names another. In target.resolve, empty block and window queries default to it and its window. */
     blockId: Schema.optionalKey(BlockId),
     /** The caller's own client. In target.resolve, an empty client query selects it if it's among the clients searched. */
     clientId: Schema.optionalKey(ClientId),
   }).pipe(Schema.encodeKeys({ sessionId: "session_id", blockId: "block_id", clientId: "client_id" }))),
   /** Limits completion to one session, or block completion to one window, as in target.resolve. */
   scope: Schema.optionalKey(Schema.Struct({
-    /** The session to search in, named by ID, label, or the end of its ID. A client search then covers only clients attached to it. */
+    /** The session to search in, named by ID, label, or the end of its ID. The full ID of a block, such as $REX_BLOCK, names the session that holds it. A client search then covers only clients attached to it. */
     session: Schema.optionalKey(Schema.String),
     /** The window to search in, named by ID, label, position, or the end of its ID. Allowed only when kinds is just block. */
     window: Schema.optionalKey(Schema.String),
@@ -2811,20 +3196,20 @@ export type TargetCompleteResult = typeof TargetCompleteResult.Type;
 export const TargetResolveInput = Schema.Struct({
   /** What each query may name: session, window, block, or client. List each kind once, and list client only on its own. */
   kinds: Schema.Array(Schema.String),
-  /** The names to look up. Each is a full ID, a label, a window position, the end of an ID, or an empty string for the default. */
+  /** The names to look up. Each is a full ID, a label, a window position, the end of an ID, or an empty string for the default. When kinds includes session but not block, the full ID of a block names the session that holds it. */
   queries: Schema.Array(Schema.String),
   /** Where the caller is, such as the terminal a script runs in. IDs in it that no longer exist are ignored. */
   context: Schema.optionalKey(Schema.Struct({
-    /** The caller's session. Without scope.session, windows and blocks are searched only in this session, and an empty session query selects it. */
+    /** The caller's session. It's used only when block_id is left out or no longer names an open block. Without scope.session, windows and blocks are searched only in the caller's session, and an empty session query selects it. */
     sessionId: Schema.optionalKey(SessionId),
-    /** The caller's block, such as the terminal a script runs in. In target.resolve, empty block and window queries default to it and its window. */
+    /** The caller's block, such as the terminal a script runs in. The session that holds it is the caller's session, even if session_id names another. In target.resolve, empty block and window queries default to it and its window. */
     blockId: Schema.optionalKey(BlockId),
     /** The caller's own client. In target.resolve, an empty client query selects it if it's among the clients searched. */
     clientId: Schema.optionalKey(ClientId),
   }).pipe(Schema.encodeKeys({ sessionId: "session_id", blockId: "block_id", clientId: "client_id" }))),
   /** Limits the search to one session, or a block search to one window. Not allowed when kinds includes session. */
   scope: Schema.optionalKey(Schema.Struct({
-    /** The session to search in, named by ID, label, or the end of its ID. A client search then covers only clients attached to it. */
+    /** The session to search in, named by ID, label, or the end of its ID. The full ID of a block, such as $REX_BLOCK, names the session that holds it. A client search then covers only clients attached to it. */
     session: Schema.optionalKey(Schema.String),
     /** The window to search in, named by ID, label, position, or the end of its ID. Allowed only when kinds is just block. */
     window: Schema.optionalKey(Schema.String),
@@ -2901,7 +3286,9 @@ export const rexWireMethods = {
   "client.reply": { input: ClientReplyInput, result: ClientReplyResult },
   "client.set_label": { input: ClientSetLabelInput, result: ClientSetLabelResult },
   "client.set_script": { input: ClientSetScriptInput, result: ClientSetScriptResult },
+  "client.undo_close": { input: ClientUndoCloseInput, result: ClientUndoCloseResult },
   "data.connect": { input: DataConnectInput, result: DataConnectResult },
+  "focus_history.reverse": { input: FocusHistoryReverseInput, result: FocusHistoryReverseResult },
   "help.all": { input: HelpAllInput, result: HelpAllResult },
   "hosts.list": { input: HostsListInput, result: HostsListResult },
   "hosts.put": { input: HostsPutInput, result: HostsPutResult },
@@ -2909,6 +3296,11 @@ export const rexWireMethods = {
   "server.apple.grant_file_access": { input: ServerAppleGrantFileAccessInput, result: ServerAppleGrantFileAccessResult },
   "server.apple.privacy_status": { input: ServerApplePrivacyStatusInput, result: ServerApplePrivacyStatusResult },
   "server.config_reload": { input: ServerConfigReloadInput, result: ServerConfigReloadResult },
+  "server.pairing.close": { input: ServerPairingCloseInput, result: ServerPairingCloseResult },
+  "server.pairing.confirm": { input: ServerPairingConfirmInput, result: ServerPairingConfirmResult },
+  "server.pairing.open": { input: ServerPairingOpenInput, result: ServerPairingOpenResult },
+  "server.pairing.reject": { input: ServerPairingRejectInput, result: ServerPairingRejectResult },
+  "server.pairing.remove": { input: ServerPairingRemoveInput, result: ServerPairingRemoveResult },
   "server.status": { input: ServerStatusInput, result: ServerStatusResult },
   "server.stop": { input: ServerStopInput, result: ServerStopResult },
   "server.tailscale.disable": { input: ServerTailscaleDisableInput, result: ServerTailscaleDisableResult },
@@ -2958,6 +3350,7 @@ export const rexWireMethods = {
   "session.set_layer_state": { input: SessionSetLayerStateInput, result: SessionSetLayerStateResult },
   "session.set_window_label": { input: SessionSetWindowLabelInput, result: SessionSetWindowLabelResult },
   "session.swap_blocks": { input: SessionSwapBlocksInput, result: SessionSwapBlocksResult },
+  "session.transfer_window": { input: SessionTransferWindowInput, result: SessionTransferWindowResult },
   "session.view": { input: SessionViewInput, result: SessionViewResult },
   "session.zoom_block": { input: SessionZoomBlockInput, result: SessionZoomBlockResult },
   "target.complete": { input: TargetCompleteInput, result: TargetCompleteResult },
@@ -2968,6 +3361,62 @@ export const rexWireMethods = {
 export type RexWireMethod = keyof typeof rexWireMethods;
 
 // Block methods.
+
+/** Arguments of `com.superlogical.fs.download_begin`: Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent. */
+export const FsDownloadBeginArgs = Schema.Struct({
+  /** The ref for the download's data stream: download: followed by a UUID the client chooses, in canonical form. */
+  ref: Schema.String,
+  /** The files and directories to send. Each is absolute, or starts with ~ for the home directory, or is relative to the block's working directory, and may be a pattern with *, ? and [...] as Go's filepath.Match reads them. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged, and \x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded. A path or pattern that matches nothing fails the request. Each match becomes one top-level entry of the tar, named after the last part of its path. */
+  paths: Schema.Array(Schema.String),
+  /** Send directories, with everything in them. Without it a directory among the matches fails the request. */
+  recursive: Schema.optionalKey(Schema.Boolean),
+});
+/** Arguments of `com.superlogical.fs.download_begin`: Find files and directories to send to the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The block writes the tar and ends its output; the stream ends with ok once all of it is sent. */
+export type FsDownloadBeginArgs = typeof FsDownloadBeginArgs.Type;
+
+/** Result of `com.superlogical.fs.download_begin`. */
+export const FsDownloadBeginResult = Schema.Struct({
+  /** The single-use ticket for the download's data stream. */
+  ticket: Schema.String,
+  /** How long the ticket stays valid after the server issues it, in milliseconds. A download whose stream has not arrived by then is given up. */
+  expiresInMs: Schema.Int,
+  /** How many top-level entries the tar will hold. */
+  roots: Schema.Int,
+  /** How many files, directories and symbolic links the tar will hold in all. */
+  entries: Schema.Int,
+  /** How many bytes of file content the tar will hold. */
+  size: Schema.Int,
+}).pipe(Schema.encodeKeys({ expiresInMs: "expires_in_ms" }));
+/** Result of `com.superlogical.fs.download_begin`. */
+export type FsDownloadBeginResult = typeof FsDownloadBeginResult.Type;
+
+/** Arguments of `com.superlogical.fs.upload_begin`: Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place. */
+export const FsUploadBeginArgs = Schema.Struct({
+  /** The ref for the upload's data stream: upload: followed by a UUID the client chooses, in canonical form. */
+  ref: Schema.String,
+  /** Where the files go. If it is an existing directory, each top-level entry of the tar goes inside it. Otherwise the directory that would hold it must exist, the tar must have exactly one top-level entry, and that entry takes this name, replacing a file already there. A trailing separator says it must be a directory. Absolute, or starting with ~ for the home directory, or relative to the block's working directory. Empty means the working directory. On Windows, a path that starts with a single slash or backslash is read the way Windows reads it. /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged, and \x means x at the top of the working directory's drive. Percent escapes such as %20 are not decoded. */
+  path: Schema.optionalKey(Schema.String),
+  /** How many top-level entries the tar will hold. At least 1. */
+  roots: Schema.Int,
+  /** How many files, directories and symbolic links the tar will hold in all, top-level entries included. */
+  entries: Schema.Int,
+  /** How many bytes of file content the tar will hold. The upload is refused if the destination's filesystem has too little room for them. */
+  size: Schema.Int,
+});
+/** Arguments of `com.superlogical.fs.upload_begin`: Prepare to receive files and directories from the client as a tar, and return the ticket for the rex.data.bytes.v1 stream that carries it. The client writes the tar and ends its input; the stream ends with ok once every file is in place. */
+export type FsUploadBeginArgs = typeof FsUploadBeginArgs.Type;
+
+/** Result of `com.superlogical.fs.upload_begin`. */
+export const FsUploadBeginResult = Schema.Struct({
+  /** The single-use ticket for the upload's data stream. */
+  ticket: Schema.String,
+  /** How long the ticket stays valid after the server issues it, in milliseconds. An upload whose stream has not arrived by then is given up. */
+  expiresInMs: Schema.Int,
+  /** The absolute path of the destination, for showing to people. */
+  path: Schema.String,
+}).pipe(Schema.encodeKeys({ expiresInMs: "expires_in_ms" }));
+/** Result of `com.superlogical.fs.upload_begin`. */
+export type FsUploadBeginResult = typeof FsUploadBeginResult.Type;
 
 /** Arguments of `com.superlogical.onboarding.set_step`: Move the walkthrough to another step. Emits step_changed when the step changes. */
 export const OnboardingSetStepArgs = Schema.Struct({
@@ -3064,16 +3513,16 @@ export const TerminalClipboardReadResult = Schema.Struct({
 /** Result of `com.superlogical.terminal.clipboard_read`. */
 export type TerminalClipboardReadResult = typeof TerminalClipboardReadResult.Type;
 
-/** Arguments of `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. Only regular files can be downloaded. */
+/** Arguments of `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. On Windows, the path of a file URL such as /C:/x is accepted as well. Only regular files can be downloaded. */
 export const TerminalDownloadBeginArgs = Schema.Struct({
   /** The data reference for the file's stream: download: followed by a new UUID in lower-case canonical form, which the client chooses. */
   ref: Schema.String,
-  /** The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory. */
+  /** The file to download. A relative path is relative to the working directory of the terminal's foreground process, and a leading ~ is the home directory. On Windows, /C:/x names C:\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \x, is on the drive of the working directory. Percent escapes are not decoded. */
   path: Schema.String,
   /** The version of the copy the client already has, from an earlier result for the same path. If the file still has it, the result has not_modified and no ticket. */
   ifNoneMatch: Schema.optionalKey(Schema.String),
 }).pipe(Schema.encodeKeys({ ifNoneMatch: "if_none_match" }));
-/** Arguments of `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. Only regular files can be downloaded. */
+/** Arguments of `com.superlogical.terminal.download_begin`: Open a file on the terminal's machine for download, and get a ticket for the rex.data.bytes.v1 data stream that carries its bytes from the terminal. A relative path is relative to the working directory of the terminal's foreground process. On Windows, the path of a file URL such as /C:/x is accepted as well. Only regular files can be downloaded. */
 export type TerminalDownloadBeginArgs = typeof TerminalDownloadBeginArgs.Type;
 
 /** Result of `com.superlogical.terminal.download_begin`. */
@@ -3167,9 +3616,9 @@ export const TerminalInputModeResult = Schema.Struct({
 /** Result of `com.superlogical.terminal.input_mode`. */
 export type TerminalInputModeResult = typeof TerminalInputModeResult.Type;
 
-/** Arguments of `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. */
+/** Arguments of `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. On Windows, the path of a file URL such as /C:/x is accepted as well. */
 export const TerminalListDirArgs = Schema.Struct({
-  /** The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory. */
+  /** The directory to list: an absolute path, ~ or a path under ~/ for the home directory, or a path relative to the working directory of the terminal's foreground process. Empty lists that working directory. On Windows, /C:/x names C:\x, so the path of a file:///C:/x URL can be sent as it is, and any other path that starts with a single slash or backslash, such as \x, is on the drive of the working directory. Percent escapes are not decoded. */
   path: Schema.optionalKey(Schema.String),
   /** Keep only entries whose names start with this text, ignoring case. Use it to narrow a listing that came back truncated. */
   prefix: Schema.optionalKey(Schema.String),
@@ -3178,7 +3627,7 @@ export const TerminalListDirArgs = Schema.Struct({
   /** Include entries that aren't directories, such as files, and mark each with file set to true. */
   files: Schema.optionalKey(Schema.Boolean),
 });
-/** Arguments of `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. */
+/** Arguments of `com.superlogical.terminal.list_dir`: List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it. On Windows, the path of a file URL such as /C:/x is accepted as well. */
 export type TerminalListDirArgs = typeof TerminalListDirArgs.Type;
 
 /** Result of `com.superlogical.terminal.list_dir`. */
@@ -3363,6 +3812,49 @@ export const TerminalProcessResult = Schema.Struct({
 }).pipe(Schema.encodeKeys({ lastExit: "last_exit" }));
 /** Result of `com.superlogical.terminal.process`. */
 export type TerminalProcessResult = typeof TerminalProcessResult.Type;
+
+/** Arguments of `com.superlogical.terminal.program_resume_records`: List the commands that programs in the terminal reported with OSC 7577 for starting them again after a restart. The record a restart would use is marked chosen. A trusted record also lists the environment variables a restart would set. Commands and variables can hold secrets, such as a token passed as a flag. It doesn't wake an idle terminal. To follow changes, call it once and then follow the program_resume_changed event. */
+export const TerminalProgramResumeRecordsArgs = Schema.Struct({});
+/** Arguments of `com.superlogical.terminal.program_resume_records`: List the commands that programs in the terminal reported with OSC 7577 for starting them again after a restart. The record a restart would use is marked chosen. A trusted record also lists the environment variables a restart would set. Commands and variables can hold secrets, such as a token passed as a flag. It doesn't wake an idle terminal. To follow changes, call it once and then follow the program_resume_changed event. */
+export type TerminalProgramResumeRecordsArgs = typeof TerminalProgramResumeRecordsArgs.Type;
+
+/** Result of `com.superlogical.terminal.program_resume_records`. */
+export const TerminalProgramResumeRecordsResult = Schema.Struct({
+  /** The terminal's records, newest report first. An empty array when it has none, including when the terminal doesn't support Program Resume. */
+  records: Schema.Array(Schema.Struct({
+    /** The process the record belongs to. name is empty if the process exited before the server read its name. */
+    owner: Schema.Struct({
+      /** The process ID. */
+      pid: Schema.Int,
+      /** The process's name, found the same way as name in the result of process. Compare it as well as pid, because the system reuses process IDs. */
+      name: Schema.String,
+    }),
+    /** The last element of the command's program, such as claude. Show it to name the record. */
+    program: Schema.String,
+    /** The directory to run the command in. Left out when it isn't known, and the program then starts where a new shell would. */
+    cwd: Schema.OptionFromOptionalKey(Schema.String),
+    /** The time the report gave, as an RFC 3339 timestamp. For a detected record, the time the terminal detected the program. */
+    reportedAt: Schema.String,
+    /** Where the record came from. Left out when the program reported the record itself. 'detected': the program never reported, and a trust rule with detect set named it while it ran in the terminal's foreground. Rex built the command from the command line the program was started with. Treat a value you don't know as a record that no report set, and show it like any other. */
+    source: Schema.OptionFromOptionalKey(Schema.String),
+    /** True for the one record a restart of the terminal would resume. Left out for the others. */
+    chosen: Schema.OptionFromOptionalKey(Schema.Boolean),
+    /** True if Rex would run the command without asking the user first, because a trust rule names the start of it. Left out for a record that isn't trusted. */
+    trusted: Schema.OptionFromOptionalKey(Schema.Boolean),
+    /** The name of the rule that trusts the record, such as claude. Set only when trusted is true. */
+    rule: Schema.OptionFromOptionalKey(Schema.String),
+    /** Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give. */
+    untrustedReason: Schema.OptionFromOptionalKey(Schema.String),
+    /** The command that starts the program again, as a list of arguments that begins with the program. For a trusted record, it is the command a restart would run, which Rex builds from the rule and the command line the process was started with. Otherwise it is the reported command, or only the program's name for a detected record. It can hold a secret, such as a token passed as a flag, so don't log it. */
+    command: Schema.Array(Schema.String),
+    /** The command from the report, when it differs from command. Left out when they are the same. It can hold a secret, so don't log it. */
+    reportedCommand: optionalArrayFromNullOr(Schema.String),
+    /** The environment variables a restart would set for command, as NAME=value entries sorted by name. Set only for a trusted record, and left out when there are none. Rex reads them from the environment the process was started with, and the trust rule decides which of them come back. A value can hold a secret, so don't log it. */
+    env: optionalArrayFromNullOr(Schema.String),
+  }).pipe(Schema.encodeKeys({ reportedAt: "reported_at", untrustedReason: "untrusted_reason", reportedCommand: "reported_command" }))),
+});
+/** Result of `com.superlogical.terminal.program_resume_records`. */
+export type TerminalProgramResumeRecordsResult = typeof TerminalProgramResumeRecordsResult.Type;
 
 /** Arguments of `com.superlogical.terminal.program_status`: List the status that programs in the terminal have reported. Programs report a status, such as working or blocked, with OSC 7501 escape sequences. */
 export const TerminalProgramStatusArgs = Schema.Struct({});
@@ -3578,10 +4070,14 @@ export type TunnelInfoArgs = typeof TunnelInfoArgs.Type;
 export const TunnelInfoResult = Schema.Struct({
   /** How the tunnel runs: dial or listen. */
   flavor: Schema.String,
-  /** For a dial tunnel, the host and port it connects to. Left out for a listen tunnel. */
+  /** For a dial tunnel, the host and port it connects to, or the absolute path of the Unix socket it connects to. A path starts with a slash, which a host and port never do. Left out for a listen tunnel. */
   target: Schema.OptionFromOptionalKey(Schema.String),
-  /** For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0. Left out for a dial tunnel. */
+  /** For a listen tunnel, the IP address and port it listens on, including the port it picked if it was asked for port 0, or the absolute path of the Unix socket it listens on. A path starts with a slash, which an IP address and port never do. Left out for a dial tunnel. */
   address: Schema.OptionFromOptionalKey(Schema.String),
+  /** For a tunnel on a Unix socket, the path option it was created with, exactly as it was sent. target or address holds the path the server resolved it to, which differs for a path that started with ~/. Left out for a tunnel on a TCP address. */
+  requestedPath: Schema.OptionFromOptionalKey(Schema.String),
+  /** True for a listen tunnel that is the SSH agent of the terminals in its session. address holds the Unix socket the server chose for it. Left out otherwise. */
+  sshAgent: Schema.OptionFromOptionalKey(Schema.Boolean),
   /** For a dial tunnel, where the owner said it listens, if it said. Left out for a listen tunnel. */
   clientAddress: Schema.OptionFromOptionalKey(Schema.String),
   /** For a listen tunnel, where the owner said it connects to, if it said. Left out for a dial tunnel. */
@@ -3590,12 +4086,14 @@ export const TunnelInfoResult = Schema.Struct({
   lastOwner: Schema.OptionFromOptionalKey(Schema.String),
   /** How many connections the tunnel is relaying now. */
   connections: Schema.Int,
-}).pipe(Schema.encodeKeys({ clientAddress: "client_address", clientTarget: "client_target", lastOwner: "last_owner" }));
+}).pipe(Schema.encodeKeys({ requestedPath: "requested_path", sshAgent: "ssh_agent", clientAddress: "client_address", clientTarget: "client_target", lastOwner: "last_owner" }));
 /** Result of `com.superlogical.tunnel.info`. */
 export type TunnelInfoResult = typeof TunnelInfoResult.Type;
 
 /** Every block method with its argument and result codecs. */
 export const rexBlockMethods = {
+  "com.superlogical.fs.download_begin": { args: FsDownloadBeginArgs, result: FsDownloadBeginResult },
+  "com.superlogical.fs.upload_begin": { args: FsUploadBeginArgs, result: FsUploadBeginResult },
   "com.superlogical.onboarding.set_step": { args: OnboardingSetStepArgs, result: OnboardingSetStepResult },
   "com.superlogical.onboarding.state": { args: OnboardingStateArgs, result: OnboardingStateResult },
   "com.superlogical.terminal.blob_read": { args: TerminalBlobReadArgs, result: TerminalBlobReadResult },
@@ -3608,6 +4106,7 @@ export const rexBlockMethods = {
   "com.superlogical.terminal.modes": { args: TerminalModesArgs, result: TerminalModesResult },
   "com.superlogical.terminal.ports": { args: TerminalPortsArgs, result: TerminalPortsResult },
   "com.superlogical.terminal.process": { args: TerminalProcessArgs, result: TerminalProcessResult },
+  "com.superlogical.terminal.program_resume_records": { args: TerminalProgramResumeRecordsArgs, result: TerminalProgramResumeRecordsResult },
   "com.superlogical.terminal.program_status": { args: TerminalProgramStatusArgs, result: TerminalProgramStatusResult },
   "com.superlogical.terminal.pwd": { args: TerminalPwdArgs, result: TerminalPwdResult },
   "com.superlogical.terminal.reset": { args: TerminalResetArgs, result: TerminalResetResult },
@@ -3624,6 +4123,14 @@ export const rexBlockMethods = {
 export type RexBlockMethod = keyof typeof rexBlockMethods;
 
 // Block flavors and block events.
+
+/** Options for the `com.superlogical.fs.fs` block flavor. */
+export const FsFsOptions = Schema.Struct({
+  /** The directory that relative paths in requests are resolved against: an absolute path, or one starting with ~ for the home directory. On Windows, /C:/x means C:\x, so the path from a file:///C:/x URL can be sent unchanged. It must exist. It does not limit which files the block can reach. Defaults to the home directory. */
+  workingDir: Schema.optionalKey(Schema.String),
+}).pipe(Schema.encodeKeys({ workingDir: "working_dir" }));
+/** Options for the `com.superlogical.fs.fs` block flavor. */
+export type FsFsOptions = typeof FsFsOptions.Type;
 
 /** Options for the `com.superlogical.onboarding.onboarding` block flavor. */
 export const OnboardingOnboardingOptions = Schema.Struct({
@@ -3660,12 +4167,14 @@ export const TerminalShellOptions = Schema.Struct({
   args: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Whether to start the shell as a login shell, which reads the account's profile. Left out, it is true. On Windows, it is false unless command runs through a shell. */
   login: Schema.optionalKey(Schema.Boolean),
-  /** Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, so the program finds what the user's terminals find. They can print output or ask questions before the program starts. Only applies to command run through a shell. */
+  /** Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, and runs the hooks of its first prompt, so the program starts with what a command typed at the user's prompt would have. They can print output or ask questions before the program starts. Only applies to command run through a shell. */
   interactive: Schema.optionalKey(Schema.Boolean),
-  /** The directory to start in. Empty, or a path that isn't a directory on the server's machine, starts in the user's home directory. */
+  /** The directory to start in. If it's empty, doesn't exist on the server's machine, isn't a directory, or is a directory the server's user isn't allowed to enter, the terminal starts in the user's home directory. */
   cwd: Schema.optionalKey(Schema.String),
   /** Directories to put at the front of the program's PATH, in this order. A login shell's startup files can still change PATH. */
   pathPrepend: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Environment variables to set or remove for the program. A string sets a variable, a number sets it to the number's decimal text, and null or false removes it. The changes apply to the server's environment, and then Rex sets TERM, PWD, SHELL and the REX_ variables, and removes variables that other terminals set, such as TMUX. PATH is taken from here, with path_prepend in front. A login or interactive shell's startup files can still change any variable. */
+  env: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.Union([Schema.String, Schema.Finite]), Schema.Literal(false)]))),
   /** The terminal's starting size. Left out, it starts at 80 columns by 24 rows. */
   size: Schema.optionalKey(Schema.Struct({
     /** The width in columns, that is, characters per line, from 1 to 65535. */
@@ -3836,6 +4345,40 @@ export const TerminalProcessChangedEvent = Schema.Struct({
 /** Sent when the terminal's foreground process changes, including when that process moves to another directory. It is also sent when the program starts and each time a client starts receiving the terminal's output, even if nothing changed. */
 export type TerminalProcessChangedEvent = typeof TerminalProcessChangedEvent.Type;
 
+/** Sent when the terminal's Program Resume records change, such as when a program reports with OSC 7577 how to start it again. It holds the whole list, so replace the list you have, whatever the reason. It leaves out each record's command and environment variables, which can hold secrets. Call program_resume_records to read them. */
+export const TerminalProgramResumeChangedEvent = Schema.Struct({
+  /** The terminal's records, newest report first, as program_resume_records lists them but without command. Replace the list you have with this one. */
+  records: Schema.Array(Schema.Struct({
+    /** The process the record belongs to. name is empty if the process exited before the server read its name. */
+    owner: Schema.Struct({
+      /** The process ID. */
+      pid: Schema.Int,
+      /** The process's name, found the same way as name in the result of process. Compare it as well as pid, because the system reuses process IDs. */
+      name: Schema.String,
+    }),
+    /** The last element of the command's program, such as claude. Show it to name the record. */
+    program: Schema.String,
+    /** The directory to run the command in. Left out when it isn't known, and the program then starts where a new shell would. */
+    cwd: Schema.OptionFromOptionalKey(Schema.String),
+    /** The time the report gave, as an RFC 3339 timestamp. For a detected record, the time the terminal detected the program. */
+    reportedAt: Schema.String,
+    /** Where the record came from. Left out when the program reported the record itself. 'detected': the program never reported, and a trust rule with detect set named it while it ran in the terminal's foreground. Rex built the command from the command line the program was started with. Treat a value you don't know as a record that no report set, and show it like any other. */
+    source: Schema.OptionFromOptionalKey(Schema.String),
+    /** True for the one record a restart of the terminal would resume. Left out for the others. */
+    chosen: Schema.OptionFromOptionalKey(Schema.Boolean),
+    /** True if Rex would run the command without asking the user first, because a trust rule names the start of it. Left out for a record that isn't trusted. */
+    trusted: Schema.OptionFromOptionalKey(Schema.Boolean),
+    /** The name of the rule that trusts the record, such as claude. Set only when trusted is true. */
+    rule: Schema.OptionFromOptionalKey(Schema.String),
+    /** Why Rex doesn't trust the record. 'wrapped': its process runs under a program, such as bwrap, that running the command alone would leave out. 'no_rule': no trust rule names the command. 'program_differs': its process isn't the program the command starts. 'flag_not_listed': its process was started with a flag the rule doesn't list. 'flag_value': a flag's values don't fit the rule. 'word_excepted': its process was started with a subcommand, such as run in crush run, that the rule lists in except because it means there is no interactive session. 'flags_differ': the command goes on after the part the rule names, and the rule allows nothing there. 'extra_argument': a detected program's command line has an argument that the rule doesn't name. 'dir_not_allowed': the command would start outside the directories the rule allows. 'launch_unreadable': the server couldn't read its process's command line. 'config_incomplete': init.lua failed before it finished loading, so nothing is trusted. Treat a value you don't know as not trusted, for a reason you can't name. Left out when there is no reason to give. */
+    untrustedReason: Schema.OptionFromOptionalKey(Schema.String),
+  }).pipe(Schema.encodeKeys({ reportedAt: "reported_at", untrustedReason: "untrusted_reason" }))),
+  /** Why the list changed. 'report': a program reported, which set or replaced its record, and removed the oldest record if the terminal already had 8. 'clear': a program removed its record. 'rejected': a report broke a rule, or named a process that doesn't run in the terminal, and the record of the process it named was removed. 'owner_exited': records were removed about 2 seconds after their processes exited. 'rules_changed': a reload of init.lua changed whether a record is trusted, or the command a restart would run or the variables it would set, or removed a detected record that no rule names any more. 'detected': a detected record was set or replaced because the foreground program changed, or was removed because its program changed into one that no rule names. Replace your list whatever the reason, including one you don't know. */
+  reason: Schema.String,
+});
+/** Sent when the terminal's Program Resume records change, such as when a program reports with OSC 7577 how to start it again. It holds the whole list, so replace the list you have, whatever the reason. It leaves out each record's command and environment variables, which can hold secrets. Call program_resume_records to read them. */
+export type TerminalProgramResumeChangedEvent = typeof TerminalProgramResumeChangedEvent.Type;
+
 /** Sent when a program in the terminal reports its status with OSC 7501. Each report creates or replaces one record, and the event holds the whole new record. It is sent for every report, even one that changes only updated_at. */
 export const TerminalProgramStatusChangedEvent = Schema.Struct({
   /** The record's ID. Unlike record.id, it is always present, as an empty string for the root record. */
@@ -3935,9 +4478,9 @@ export const TerminalSizeChangedEvent = Schema.Struct({
   owner: Schema.Struct({}),
   /** Who called resize, as the server identified them. Left out when no call caused the change, as when a new owner's size is applied. */
   principal: Schema.OptionFromOptionalKey(Schema.Struct({
-    /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), or 'anonymous' (not identified). Show a kind you don't know by its name. */
+    /** How the server identified the client: 'peer' (Unix socket credentials), 'windows_peer' (named pipe credentials), 'tailscale' (a Tailscale login), 'paired_device' (a paired device), or 'anonymous' (not identified). Show a kind you don't know by its name. */
     kind: Schema.String,
-    /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', or 'tailscale'. A login server passes it on unchanged. */
+    /** How the client first reached Rex: 'unix', 'named_pipe', 'tcp', 'tailscale', or 'pairing'. A login server passes it on unchanged. Show a transport you don't know by its name. */
     transport: Schema.String,
     /** A readable name for the client, such as uid 501 or alice@example.com. It can be out of date or shared, so compare uid, sid, or user_id instead. */
     display: Schema.String,
@@ -3997,6 +4540,7 @@ export const RexTerminalEventFrame = Schema.Union([
   Schema.Struct({ name: Schema.Literal("desktop_notification"), payload: TerminalDesktopNotificationEvent }),
   Schema.Struct({ name: Schema.Literal("ports_changed"), payload: TerminalPortsChangedEvent }),
   Schema.Struct({ name: Schema.Literal("process_changed"), payload: TerminalProcessChangedEvent }),
+  Schema.Struct({ name: Schema.Literal("program_resume_changed"), payload: TerminalProgramResumeChangedEvent }),
   Schema.Struct({ name: Schema.Literal("program_status_changed"), payload: TerminalProgramStatusChangedEvent }),
   Schema.Struct({ name: Schema.Literal("program_status_removed"), payload: TerminalProgramStatusRemovedEvent }),
   Schema.Struct({ name: Schema.Literal("progress_report"), payload: TerminalProgressReportEvent }),
@@ -4011,10 +4555,12 @@ export type RexTerminalEventFrame = typeof RexTerminalEventFrame.Type;
 
 /** Options for the `com.superlogical.tunnel.dial` block flavor. */
 export const TunnelDialOptions = Schema.Struct({
-  /** The host to connect to, as a name or an IP address. Required. */
-  host: Schema.String,
-  /** The port to connect to, from 1 to 65535. Required. */
-  port: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535)),
+  /** The host to connect to, as a name or an IP address. Required unless path is given. */
+  host: Schema.optionalKey(Schema.String),
+  /** The port to connect to, from 1 to 65535. Required unless path is given. */
+  port: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))),
+  /** The Unix socket to connect to, in place of host and port. An absolute path, or one that starts with ~/ for the home directory of the account the server runs as. The socket need not exist until a connection is made. Not supported by a server on Windows. */
+  path: Schema.optionalKey(Schema.String),
   /** Where the owner listens for the connections it sends through the tunnel, such as 127.0.0.1:8080, for showing to people. The info method reports it; the block does nothing else with it. Up to 255 bytes. */
   clientAddress: Schema.optionalKey(Schema.String),
 }).pipe(Schema.encodeKeys({ clientAddress: "client_address" }));
@@ -4026,10 +4572,14 @@ export const TunnelListenOptions = Schema.Struct({
   /** The IP address to listen on, such as 0.0.0.0 for every IPv4 interface. Defaults to 127.0.0.1, which only programs on the same machine can reach. */
   address: Schema.optionalKey(Schema.String),
   /** The port to listen on, from 0 to 65535. 0 picks a free port, which the info method reports. */
-  port: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535)),
+  port: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))),
+  /** The Unix socket to listen on, in place of address and port. An absolute path, or one that starts with ~/ for the home directory of the account the server runs as. The socket is created with mode 0600, and missing parent directories with mode 0700. A socket already at the path that nothing listens on is replaced; one that is in use, or any other kind of file, fails the create. The socket is removed when the tunnel closes. Not supported by a server on Windows. */
+  path: Schema.optionalKey(Schema.String),
+  /** If true, the tunnel is the SSH agent of the terminals in its session, and address, port and path must be left out. The tunnel listens on a Unix socket the server chooses, which the info method reports. While it does, the SSH_AUTH_SOCK of every terminal in the session leads to it, including terminals that started before the tunnel. When the tunnel closes they use the server's own agent again, if it has one. The owner should connect each connection to an SSH agent. A session has one such tunnel at a time. Not supported by a server on Windows. */
+  sshAgent: Schema.optionalKey(Schema.Boolean),
   /** Where the owner connects the connections the tunnel accepts, such as web:80, for showing to people. The info method reports it; the block does nothing else with it. Up to 255 bytes. */
   clientTarget: Schema.optionalKey(Schema.String),
-}).pipe(Schema.encodeKeys({ clientTarget: "client_target" }));
+}).pipe(Schema.encodeKeys({ sshAgent: "ssh_agent", clientTarget: "client_target" }));
 /** Options for the `com.superlogical.tunnel.listen` block flavor. */
 export type TunnelListenOptions = typeof TunnelListenOptions.Type;
 
@@ -4037,7 +4587,7 @@ export type TunnelListenOptions = typeof TunnelListenOptions.Type;
 export const TunnelConnectionRequestedEvent = Schema.Struct({
   /** The ref to open the connection's stream with, using data.connect and subprotocol rex.data.bytes.v1. */
   ref: Schema.String,
-  /** The IP address and port the connection came from. */
+  /** The IP address and port the connection came from. Empty for a connection to a Unix socket, which has none. */
   peer: Schema.String,
   /** The client asked to open the stream: the block's owner when the connection arrived. Only that client may open it, so other clients should ignore the event. */
   client: Schema.String,
@@ -4054,6 +4604,9 @@ export type RexTunnelEventFrame = typeof RexTunnelEventFrame.Type;
 
 /** Payload codecs for the events each block creator sends, keyed by creator and event name. */
 export const rexBlockEvents = {
+  "com.superlogical.fs": {
+
+  },
   "com.superlogical.onboarding": {
     "step_changed": OnboardingStepChangedEvent,
   },
@@ -4064,6 +4617,7 @@ export const rexBlockEvents = {
     "desktop_notification": TerminalDesktopNotificationEvent,
     "ports_changed": TerminalPortsChangedEvent,
     "process_changed": TerminalProcessChangedEvent,
+    "program_resume_changed": TerminalProgramResumeChangedEvent,
     "program_status_changed": TerminalProgramStatusChangedEvent,
     "program_status_removed": TerminalProgramStatusRemovedEvent,
     "progress_report": TerminalProgressReportEvent,

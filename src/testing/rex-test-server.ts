@@ -19,6 +19,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { Effect, Schema } from "effect";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { REX_API_REVISION } from "../rex-config.ts";
 import { rexWireValidators, rexWireViolation } from "./rex-wire-contract.ts";
 
 function rawDataBytes(data: RawData): Buffer {
@@ -337,7 +338,7 @@ export function startRexTestServer(options: RexTestServerOptions = {}) {
               ws.close(options.closeAfterHello.code, options.closeAfterHello.reason);
               return;
             }
-            const apiRevision = options.apiRevision ?? 18;
+            const apiRevision = options.apiRevision ?? REX_API_REVISION;
             const presented = decodeHelloToken(hello);
             const resumedFrom =
               options.resumeClients === true && presented !== undefined

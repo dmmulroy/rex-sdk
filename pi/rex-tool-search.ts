@@ -26,7 +26,7 @@ Waits (rex_terminals_waitForOutput, rex_terminals_waitForQuiet, rex_terminals_wa
 Deadlines: requestTimeoutMs bounds each request a call makes (default 10000 ms).
 Results: the SDK's domain value as plain JSON in camelCase; absent values are null; operations without a result resolve to null.
 Failures reject. The message starts with the SDK error tag: RexNotFound, RexSessionNotFound, RexBadRequest, RexConflict, RexRefused, RexServerError (the server rejected the request), RexInvalidInput or SchemaError (bad arguments, nothing sent), RexRequestTimeout, RexConnectionLost (the outcome is uncertain: inspect state before retrying), RexConnectionError (no Rex server), RexBlockClosed (the block closed during a wait), RexUnknownMark (a markId from another block or an earlier session), RexDataRejected (a terminal's output stream was refused, such as when something else in this pi session streams the same block).
-Destructive tools are marked destructive in search results: closes, sessions_destroy, terminals_clear and terminals_reset, server_stop, tailscale disable and logout, hosts_remove.
+Destructive tools are marked destructive in search results: closes, sessions_destroy, terminals_clear and terminals_reset, server_stop, tailscale disable and logout, pairing_remove, hosts_remove.
 Not available as tools: streams (terminal output, session views, events, tunnel connections), port forwards, byte streams, and request handlers.`;
 
 /** One search hit; `destructive` appears only on tools that close, remove, or replace things. */

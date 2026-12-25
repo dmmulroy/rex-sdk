@@ -18,7 +18,11 @@ import { rexMethodOperation, type RexMethodOperation } from "./rex-operation.ts"
  * @since 0.1.0
  */
 export interface ITargetService {
-  /** `target.resolve`: looks up each query; each result says whether it matched one thing, nothing, or several. */
+  /**
+   * `target.resolve`: looks up each query; each result says whether it matched one thing, nothing,
+   * or several. With `kinds: ["session"]`, a full block ID such as `REX_BLOCK` names the session
+   * that holds the block.
+   */
   readonly resolve: RexMethodOperation<"target.resolve">;
   /** `target.complete`: lists labels, window positions, and short IDs that start with a prefix. */
   readonly complete: RexMethodOperation<"target.complete">;

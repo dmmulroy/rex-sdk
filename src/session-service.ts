@@ -73,7 +73,10 @@ export interface ISessionService {
     input?: RexSessionCreateInput,
     options?: RexRequestOptions,
   ) => Effect.Effect<RexMethodResult<"session.create">, RexOperationError>;
-  /** `session.destroy`: destroys a session and closes every block in it. */
+  /**
+   * `session.destroy`: destroys a session and closes every block in it. With `undoable`,
+   * `clients.undoClose` can bring it back for about a minute.
+   */
   readonly destroy: RexMethodOperation<"session.destroy">;
   /** `session.view`: the session's windows, layouts, and blocks in one snapshot. */
   readonly view: RexMethodOperation<"session.view">;
@@ -145,10 +148,11 @@ export const makeSessionService = Effect.gen(function* () {
     input: RexSessionCreateInput = {},
     options?: RexRequestOptions,
   ) {
+    const { initialWindows: windows, ...rest } = input;
     const initialWindows =
-      input.initialWindows === undefined
+      windows === undefined
         ? undefined
-        : yield* Effect.forEach(input.initialWindows, (window) =>
+        : yield* Effect.forEach(windows, (window) =>
             Effect.gen(function* () {
               const layout =
                 window.layout === undefined
@@ -162,7 +166,7 @@ export const makeSessionService = Effect.gen(function* () {
           );
     return yield* createSession(
       {
-        ...(input.label === undefined ? {} : { label: input.label }),
+        ...rest,
         ...(initialWindows === undefined ? {} : { initialWindows }),
       },
       options,

@@ -13,7 +13,12 @@ import type {
 } from "./generated/rex-wire-schemas.ts";
 import type { RexConfigurationError, RexEventsLost, RexOperationError } from "./rex-errors.ts";
 import { takeRexEvent } from "./rex-events.ts";
-import { rexMethodOperation, type RexMethodOperation } from "./rex-operation.ts";
+import {
+  rexMethodOperation,
+  rexNoInputOperation,
+  type RexMethodOperation,
+  type RexNoInputOperation,
+} from "./rex-operation.ts";
 
 /**
  * A handler's answer that it did not perform a requested action or call.
@@ -72,6 +77,12 @@ export interface IClientService {
   readonly key: RexMethodOperation<"client.key">;
   /** `client.perform`: asks another client, such as Rex.app, to perform one of its actions and waits for its answer. */
   readonly perform: RexMethodOperation<"client.perform">;
+  /**
+   * `client.undo_close`: reopens what this client closed most recently with `undoable`, a block, a
+   * window, or a session, for about a minute after the close. Fails with `RexNotFound` when
+   * nothing is left to reopen. Data streams that the close ended must be opened again.
+   */
+  readonly undoClose: RexNoInputOperation<"client.undo_close">;
   /** `client.reply`: answers a client_call_requested or client_perform_requested event. */
   readonly reply: RexMethodOperation<"client.reply">;
   /**
@@ -185,6 +196,7 @@ export const makeClientService = Effect.gen(function* () {
     action: rexMethodOperation(control, attachments, "client.action"),
     key: rexMethodOperation(control, attachments, "client.key"),
     perform: rexMethodOperation(control, attachments, "client.perform"),
+    undoClose: rexNoInputOperation(control, attachments, "client.undo_close"),
     reply: rexMethodOperation(control, attachments, "client.reply"),
   });
 });

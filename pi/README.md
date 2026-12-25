@@ -57,10 +57,11 @@ return done.timedOut ? "still running" : done.match.groups[0];
   `RexSessionNotFound: …` or `RexConnectionLost: …`.
 - **Deadlines**: `requestTimeoutMs`, accepted by every tool, bounds each request the call makes.
 - **Annotations**: reads and waits are `readOnlyHint`; closes, `sessions_destroy`,
-  `terminals_clear`/`reset`, `server_stop`, Tailscale disable/logout, and `hosts_remove` are
+  `terminals_clear`/`reset`, `server_stop`, Tailscale disable/logout, `server_pairing_remove`, and `hosts_remove` are
   `destructiveHint`.
 - **Not exposed** (see `rexToolExclusions` in `rex-tool-operations.ts`): streams, port forwards,
-  byte streams, request handlers, and the attachment methods the SDK manages itself.
+  byte streams, request handlers, calls that return secrets or need a person (`pairing.open`,
+  `pairing.confirm`, `programResumeRecords`), and the attachment methods the SDK manages itself.
 
 Tools register only inside Rex (`REX_SESSION`, `REX_BLOCK`, or `REX_SERVER` set). Set
 `PI_REX_CODEMODE=1` to force them on, or `0` to turn them off. The SDK runtime connects on the

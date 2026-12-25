@@ -1,7 +1,7 @@
 /**
  * Tunnel blocks: forward TCP connections between the server's machine and their owner.
  *
- * A dial tunnel connects to a fixed host and port for each stream its owner opens, like
+ * A dial tunnel connects to a fixed host and port, or a Unix socket, for each stream its owner opens, like
  * `ssh -L`; a listen tunnel accepts connections on an address and has its owner carry each one
  * onward, like `ssh -R`. Tunnels start detached, as `session.new_block` makes them, and belong to
  * the calling client when it is attached to the session.
@@ -98,7 +98,7 @@ export interface RexCreateDialTunnelInput {
   readonly sessionId: SessionId;
   /** The tunnel block's label; defaults to the flavor's short name. */
   readonly label?: string;
-  /** The host and port to connect to, and where the owner listens, for display. */
+  /** `host` and `port`, or the Unix socket `path`, to connect to; `clientAddress` is for display. */
   readonly options: TunnelDialOptions;
 }
 
@@ -113,7 +113,10 @@ export interface RexCreateListenTunnelInput {
   readonly sessionId: SessionId;
   /** The tunnel block's label; defaults to the flavor's short name. */
   readonly label?: string;
-  /** The address and port to listen on, and where the owner connects, for display. */
+  /**
+   * `address` and `port`, the Unix socket `path`, or `sshAgent` to serve the session's SSH agent;
+   * `clientTarget` is for display.
+   */
   readonly options: TunnelListenOptions;
 }
 
@@ -205,7 +208,7 @@ export interface RexForward {
  * @since 0.1.0
  */
 export interface ITunnelService {
-  /** `session.new_block` with the dial flavor: creates a detached tunnel to a fixed host and port. */
+  /** `session.new_block` with the dial flavor: creates a detached tunnel to a fixed host and port, or a Unix socket. */
   readonly createDial: (
     input: RexCreateDialTunnelInput,
     options?: RexRequestOptions,

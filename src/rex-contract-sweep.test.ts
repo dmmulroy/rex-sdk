@@ -169,6 +169,11 @@ const sweep: ReadonlyArray<SweepEntry> = [
   sweepMethod("server.tailscale.login", (sdk) => sdk.server.tailscale.login()),
   sweepMethod("server.tailscale.logout", (sdk) => sdk.server.tailscale.logout()),
   sweepMethod("server.tailscale.rename", (sdk, input) => sdk.server.tailscale.rename(input)),
+  sweepMethod("server.pairing.open", (sdk, input) => sdk.server.pairing.open(input)),
+  sweepMethod("server.pairing.close", (sdk) => sdk.server.pairing.close()),
+  sweepMethod("server.pairing.confirm", (sdk, input) => sdk.server.pairing.confirm(input)),
+  sweepMethod("server.pairing.reject", (sdk, input) => sdk.server.pairing.reject(input)),
+  sweepMethod("server.pairing.remove", (sdk, input) => sdk.server.pairing.remove(input)),
   sweepMethod("server.apple.grant_file_access", (sdk, input) =>
     sdk.server.apple.grantFileAccess(input),
   ),
@@ -214,6 +219,7 @@ const sweep: ReadonlyArray<SweepEntry> = [
   sweepMethod("session.focus_next_window", (sdk, input) => sdk.windows.focusNext(input)),
   sweepMethod("session.focus_previous_window", (sdk, input) => sdk.windows.focusPrevious(input)),
   sweepMethod("session.move_window", (sdk, input) => sdk.windows.move(input)),
+  sweepMethod("session.transfer_window", (sdk, input) => sdk.windows.transfer(input)),
   sweepMethod("session.set_window_label", (sdk, input) => sdk.windows.setLabel(input)),
   // blocks
   sweepMethod("session.new_split", (sdk, input, wire) =>
@@ -229,6 +235,10 @@ const sweep: ReadonlyArray<SweepEntry> = [
   sweepMethod("session.focus_direction", (sdk, input) => sdk.blocks.focusDirection(input)),
   sweepMethod("session.focus_next_pane", (sdk, input) => sdk.blocks.focusNext(input)),
   sweepMethod("session.focus_previous_pane", (sdk, input) => sdk.blocks.focusPrevious(input)),
+  sweepMethod("focus_history.reverse", (sdk, input) => sdk.blocks.focusBack(input), {
+    request: { session_id: target.sessionId, cursor: 2 },
+    result: { reversed: true, cursor: 3, block_id: target.blockId },
+  }),
   sweepMethod("session.resize_pane", (sdk, input) => sdk.blocks.resize(input)),
   sweepMethod("session.set_block_label", (sdk, input) => sdk.blocks.setLabel(input)),
   sweepMethod("session.own_block", (sdk, input) => sdk.blocks.own(input)),
@@ -257,6 +267,7 @@ const sweep: ReadonlyArray<SweepEntry> = [
   sweepMethod("client.action", (sdk, input) => sdk.clients.action(input)),
   sweepMethod("client.key", (sdk, input) => sdk.clients.key(input)),
   sweepMethod("client.perform", (sdk, input) => sdk.clients.perform(input)),
+  sweepMethod("client.undo_close", (sdk) => sdk.clients.undoClose()),
   sweepMethod("client.reply", (sdk, input) => sdk.clients.reply(input)),
   // targets, hosts, creators
   sweepMethod("target.resolve", (sdk, input) => sdk.targets.resolve(input)),
@@ -370,6 +381,12 @@ const sweep: ReadonlyArray<SweepEntry> = [
     rexBlockMethodExamples["com.superlogical.terminal.program_status"].result,
   ),
   sweepBlockMethod(
+    "com.superlogical.terminal.program_resume_records",
+    (sdk) => sdk.terminals.programResumeRecords(target),
+    rexBlockMethodExamples["com.superlogical.terminal.program_resume_records"].args,
+    rexBlockMethodExamples["com.superlogical.terminal.program_resume_records"].result,
+  ),
+  sweepBlockMethod(
     "com.superlogical.terminal.ports",
     (sdk) => sdk.terminals.ports(target),
     rexBlockMethodExamples["com.superlogical.terminal.ports"].args,
@@ -415,6 +432,49 @@ const sweep: ReadonlyArray<SweepEntry> = [
       session_id: target.sessionId,
       block_id: target.blockId,
       args: { ref: expect.stringMatching(/^upload:[0-9a-f-]{36}$/), name: "notes.txt", size: 5 },
+    },
+  },
+  // filesystem block methods: refs and tickets behave as in the transfers above.
+  {
+    ...sweepBlockMethod(
+      "com.superlogical.fs.download_begin",
+      (sdk, { ref: _ref, ...input }) =>
+        Effect.scoped(sdk.files.downloadTar(target, input)).pipe(
+          Effect.catchTag("RexDataRejected", () => Effect.void),
+        ),
+      rexBlockMethodExamples["com.superlogical.fs.download_begin"].args,
+      rexBlockMethodExamples["com.superlogical.fs.download_begin"].result,
+    ),
+    expectedRequest: {
+      session_id: target.sessionId,
+      block_id: target.blockId,
+      args: {
+        ref: expect.stringMatching(/^download:[0-9a-f-]{36}$/),
+        paths: ["src", "*.md"],
+        recursive: true,
+      },
+    },
+  },
+  {
+    ...sweepBlockMethod(
+      "com.superlogical.fs.upload_begin",
+      (sdk, { ref: _ref, ...input }) =>
+        sdk.files
+          .uploadTar(target, { ...input, tar: Stream.empty })
+          .pipe(Effect.catchTag("RexDataRejected", () => Effect.void)),
+      rexBlockMethodExamples["com.superlogical.fs.upload_begin"].args,
+      rexBlockMethodExamples["com.superlogical.fs.upload_begin"].result,
+    ),
+    expectedRequest: {
+      session_id: target.sessionId,
+      block_id: target.blockId,
+      args: {
+        ref: expect.stringMatching(/^upload:[0-9a-f-]{36}$/),
+        path: "~/copy",
+        roots: 1,
+        entries: 1,
+        size: 5,
+      },
     },
   },
   // tunnel block methods

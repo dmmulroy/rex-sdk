@@ -60,6 +60,7 @@ export * from "./window-service.ts";
 export * from "./block-service.ts";
 export * from "./layer-service.ts";
 export * from "./terminal-service.ts";
+export * from "./file-service.ts";
 export * from "./tunnel-service.ts";
 export * from "./client-service.ts";
 export * from "./event-service.ts";

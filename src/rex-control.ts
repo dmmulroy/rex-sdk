@@ -146,6 +146,14 @@ export interface IRexControl {
     never,
     Scope.Scope
   >;
+  /**
+   * Calls `observer` for every event frame until the Scope closes, before the SDK reads the next
+   * message. State that must be current when a later response arrives is kept this way; `observer`
+   * must be quick and must not throw.
+   */
+  readonly observe: (
+    observer: (event: RexControlEvent) => void,
+  ) => Effect.Effect<void, never, Scope.Scope>;
 }
 
 /**
@@ -291,6 +299,7 @@ export const makeRexControl = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   const dialLock = yield* Semaphore.make(1);
   const subscribers = new Set<Queue.Queue<RexControlEvent, RexEventsLost | Cause.Done>>();
+  const observers = new Set<(event: RexControlEvent) => void>();
   let current: ControlConnection | undefined;
   let generation = 0;
   let reconnectToken: string | undefined;
@@ -353,6 +362,7 @@ export const makeRexControl = Effect.gen(function* () {
           type: message.payload.type,
           payload: message.payload.payload ?? null,
         };
+        for (const observer of observers) observer(event);
         for (const subscriber of subscribers) {
           if (!Queue.offerUnsafe(subscriber, event)) {
             Queue.failCauseUnsafe(subscriber, Cause.fail(new RexEventsLost("subscriber_backlog")));
@@ -574,6 +584,13 @@ export const makeRexControl = Effect.gen(function* () {
     request: (method, payload, options) => request(method, payload, options),
     connection: ensureConnection.pipe(Effect.map((connection) => connection.info)),
     subscribe,
+    observe: (observer) =>
+      Effect.asVoid(
+        Effect.acquireRelease(
+          Effect.sync(() => observers.add(observer)),
+          () => Effect.sync(() => observers.delete(observer)),
+        ),
+      ),
   });
 });
 

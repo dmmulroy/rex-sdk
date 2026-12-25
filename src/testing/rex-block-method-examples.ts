@@ -104,6 +104,46 @@ export const rexBlockMethodExamples = {
       records: [{ id: "agent", state: "working", updated_at: updatedAt }],
     },
   },
+  "com.superlogical.terminal.program_resume_records": {
+    args: {},
+    result: {
+      records: [
+        {
+          owner: { pid: 42, name: "claude" },
+          program: "claude",
+          reported_at: updatedAt,
+          chosen: true,
+          trusted: true,
+          rule: "claude",
+          command: ["claude", "--resume", "abc"],
+        },
+      ],
+    },
+  },
+  "com.superlogical.fs.download_begin": {
+    args: {
+      ref: "download:01234567-89ab-cdef-0123-456789abcdef",
+      paths: ["src", "*.md"],
+      recursive: true,
+    },
+    result: {
+      ticket: "AAECAwQFBgcICQoLDA0ODw",
+      expires_in_ms: 60_000,
+      roots: 2,
+      entries: 5,
+      size: 1234,
+    },
+  },
+  "com.superlogical.fs.upload_begin": {
+    args: {
+      ref: "upload:01234567-89ab-cdef-0123-456789abcdef",
+      path: "~/copy",
+      roots: 1,
+      entries: 1,
+      size: 5,
+    },
+    result: { ticket: "AAECAwQFBgcICQoLDA0ODw", expires_in_ms: 60_000, path: "/Users/me/copy" },
+  },
   "com.superlogical.terminal.ports": {
     args: {},
     result: {

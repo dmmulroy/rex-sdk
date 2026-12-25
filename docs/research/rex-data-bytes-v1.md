@@ -1,8 +1,11 @@
 # `rex.data.bytes.v1` (observed contract)
 
-Rex's protocol guide (`rex-api-revision-18.md`) names this subprotocol but never defines it. This
+Rex's protocol guide (`rex-api-revision-31.md`) names this subprotocol but never defines it. This
 page is assembled from three sources and is **evidence, not a server snapshot**: recheck it on
 every Rex upgrade.
+
+The live suite (`src/rex-live.test.ts`), which relies on this contract, passes against Rex
+`0.1.0-preview.27` (API 31) as of 2026-12-25. The probe itself was not rerun.
 
 | Source                                                                                                                       | Covers                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |

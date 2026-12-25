@@ -38,6 +38,8 @@ export interface RexSplitBesideInput {
   readonly layout?: RexLayoutNode;
   /** Whether to focus the first new block; defaults to false. */
   readonly focus?: boolean;
+  /** Makes the call safe to retry: a repeat with the same key returns the earlier response. */
+  readonly idempotencyKey?: string;
 }
 
 const splitPlacements = {
@@ -74,6 +76,11 @@ export interface IBlockService {
   readonly focusNext: RexMethodOperation<"session.focus_next_pane">;
   /** `session.focus_previous_pane`: moves focus to the previous block in the active window. */
   readonly focusPrevious: RexMethodOperation<"session.focus_previous_pane">;
+  /**
+   * `focus_history.reverse`: moves focus back to where this principal had it before, in any
+   * session unless the input limits it. Pass the result's `cursor` back to keep stepping.
+   */
+  readonly focusBack: RexMethodOperation<"focus_history.reverse">;
   /** `session.resize_pane`: moves the border between two blocks to change their sizes. */
   readonly resize: RexMethodOperation<"session.resize_pane">;
   /** `session.set_block_label`: sets a block's label; an empty label restores the default. */
@@ -84,7 +91,10 @@ export interface IBlockService {
   readonly disown: RexMethodOperation<"session.disown_block">;
   /** `session.describe_block`: a block's details and the methods, events, and actions it provides. */
   readonly describe: RexMethodOperation<"session.describe_block">;
-  /** `block.close`: closes a block, or a window's focused block, ending its program. */
+  /**
+   * `block.close`: closes a block, or a window's focused block, ending its program. With
+   * `undoable`, the program keeps running for about a minute so `clients.undoClose` can reopen it.
+   */
   readonly close: RexMethodOperation<"block.close">;
   /** `block.event`: sends an input event, such as a key press or a paste, to a block. */
   readonly sendEvent: RexMethodOperation<"block.event">;
@@ -151,6 +161,7 @@ export const makeBlockService = Effect.gen(function* () {
             ? {}
             : { ratio: placement.side === "before" ? newShare : 1 - newShare }),
           ...(input.focus === undefined ? {} : { focus: input.focus }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         },
         options,
       );
@@ -165,6 +176,7 @@ export const makeBlockService = Effect.gen(function* () {
     focusDirection: rexMethodOperation(control, attachments, "session.focus_direction"),
     focusNext: rexMethodOperation(control, attachments, "session.focus_next_pane"),
     focusPrevious: rexMethodOperation(control, attachments, "session.focus_previous_pane"),
+    focusBack: rexMethodOperation(control, attachments, "focus_history.reverse"),
     resize: rexMethodOperation(control, attachments, "session.resize_pane"),
     setLabel: rexMethodOperation(control, attachments, "session.set_block_label"),
     own: rexMethodOperation(control, attachments, "session.own_block"),
