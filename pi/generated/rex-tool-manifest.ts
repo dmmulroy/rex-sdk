@@ -815,7 +815,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -858,7 +859,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -1005,7 +1007,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -1043,7 +1046,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -1120,7 +1124,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -1171,7 +1176,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -1309,7 +1315,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "maximum": 9007199254740991
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6168,7 +6175,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "type": "string"
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6257,7 +6265,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "maximum": 9007199254740991
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6343,7 +6352,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "maximum": 9007199254740991
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6394,7 +6404,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6427,7 +6438,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6480,7 +6492,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "maximum": 4294967295
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6514,7 +6527,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6621,7 +6635,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "type": "string"
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6653,7 +6668,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6714,7 +6730,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -6782,7 +6799,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7132,7 +7150,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7215,7 +7234,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7275,7 +7295,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "type": "boolean"
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7377,7 +7398,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
           "maximum": 9007199254740991
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7427,7 +7449,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7580,7 +7603,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7767,7 +7791,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -7866,7 +7891,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -8102,7 +8128,8 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       "type": "object",
       "properties": {
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "description": "session:<uuid>, or block:<uuid> to use the session that holds that block"
         },
         "blockId": {
           "type": "string"
@@ -10302,6 +10329,39 @@ export const rexToolManifest: readonly RexToolManifestEntry[] = [
       },
       "required": [
         "results"
+      ]
+    }
+  },
+  {
+    "name": "targets_sessionForBlock",
+    "description": "Resolve the session that holds a block. Returns its sessionId, or null when the block no longer exists.",
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "blockId": {
+          "type": "string"
+        },
+        "requestTimeoutMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "blockId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ]
     }
   },

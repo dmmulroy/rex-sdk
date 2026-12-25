@@ -20,6 +20,7 @@ import { rexToolManifest } from "./generated/rex-tool-manifest.ts";
 import type { RexToolManifestEntry } from "./rex-tool-manifest.ts";
 import type { RexToolRuntime } from "./rex-tool-runtime.ts";
 import {
+  isRexSearchContents,
   rexToolInstructions,
   runRexSearch,
   toRexSearchToolDefinition,
@@ -149,8 +150,17 @@ export function registerRexCodemodeTools(
 } {
   const runtime = new LazyRexToolRuntime(options.makeLayer);
   const here = options.here ?? rexHereFromEnv(process.env);
+  // Only the table of contents reports `here`, so no other search loads the SDK or sends anything.
+  const callSearch = async (params: unknown, signal?: AbortSignal) => {
+    if (here.sessionId !== null || here.blockId === null || !isRexSearchContents(params)) {
+      return runRexSearch(rexToolManifest, params, here);
+    }
+    const [execution, loaded] = await Promise.all([loadRexToolExecution(), runtime.get()]);
+    const sessionId = await execution.findRexSessionForBlock(loaded, here.blockId, signal);
+    return runRexSearch(rexToolManifest, params, { ...here, sessionId });
+  };
   const searchDefinition = {
-    ...toRexSearchToolDefinition(rexToolManifest, here),
+    ...toRexSearchToolDefinition(callSearch),
     namespace: rexToolNamespace,
   };
   const tools = new Map<string, RexCodemodeTool>([
@@ -158,7 +168,7 @@ export function registerRexCodemodeTools(
       searchDefinition.name,
       {
         definition: searchDefinition,
-        call: async (params) => runRexSearch(rexToolManifest, params, here),
+        call: callSearch,
       },
     ],
   ]);

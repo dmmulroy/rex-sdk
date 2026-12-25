@@ -37,7 +37,11 @@ import {
 import { rexToolExclusions, rexToolOperations } from "../rex-tool-operations.ts";
 import { RexToolError } from "../rex-tool-runtime.ts";
 import { encodeRexToolResult } from "../rex-tool-schemas.ts";
-import { REX_SEARCH_DEFAULT_LIMIT, REX_SEARCH_TOOL_NAME } from "../rex-tool-search.ts";
+import {
+  REX_SEARCH_DEFAULT_LIMIT,
+  REX_SEARCH_TOOL_NAME,
+  type RexSearchHere,
+} from "../rex-tool-search.ts";
 
 const uuid = "01234567-89ab-cdef-0123-456789abcdef";
 const sessionId = SessionId.make(`session:${uuid}`);
@@ -135,6 +139,7 @@ const customArguments: { readonly [tool: string]: { readonly [key: string]: unkn
   rex_tunnels_createDial: { sessionId, options: { host: "127.0.0.1", port: 5432 } },
   rex_tunnels_createListen: { sessionId, label: "web", options: { port: 0 } },
   rex_events_waitFor: { type: "session_destroyed", sessionId, timeoutMs: 2_000 },
+  rex_targets_sessionForBlock: { blockId },
 };
 
 function argumentsFor(toolName: string): { readonly [key: string]: unknown } {
@@ -225,7 +230,7 @@ interface Registered {
   readonly runtime: LazyRexToolRuntime;
 }
 
-function register(socketPath: string): Registered {
+function register(socketPath: string, here: RexSearchHere = { sessionId, blockId }): Registered {
   const registered: Array<ToolDefinition<TSchema, undefined>> = [];
   const shutdown: Array<() => unknown> = [];
   const { tools, runtime } = registerRexCodemodeTools(
@@ -236,7 +241,7 @@ function register(socketPath: string): Registered {
       on: (_event, handler) => shutdown.push(handler),
     },
     {
-      here: { sessionId, blockId },
+      here,
       makeLayer: () =>
         rexSdkLayerFromOptions({
           server: socketPath,
@@ -384,6 +389,24 @@ describe("rex codemode tools", () => {
     expect(server.requests().length).toBe(firstRequest);
   });
 
+  test("rex_search resolves the session from REX_BLOCK without querying for ordinary searches", async () => {
+    const blockOnly = register(server.socketPath, rexHereFromEnv({ REX_BLOCK: blockId }));
+    try {
+      const contents = await callTool(blockOnly.tools, REX_SEARCH_TOOL_NAME, {});
+      expect(fieldOf(contents.structuredContent, "here")).toEqual(here);
+      expect(server.requestsFor("target.resolve").at(-1)?.payload).toEqual({
+        kinds: ["block"],
+        queries: [blockId],
+      });
+
+      const requestCount = server.requests().length;
+      await callTool(blockOnly.tools, REX_SEARCH_TOOL_NAME, { query: "terminal" });
+      expect(server.requests().length).toBe(requestCount);
+    } finally {
+      for (const handler of blockOnly.shutdown) await handler();
+    }
+  });
+
   test("every tool crosses the socket and resolves to JSON matching its output schema", async () => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     const firstRequest = server.requests().length;
@@ -520,6 +543,51 @@ describe("rex codemode tools", () => {
     expect(exit.structuredContent).toEqual({ timedOut: false, exit: { exitCode: 0, error: null } });
   });
 
+  test("a block reference resolves to the session that holds the block", async () => {
+    startRexTestTerminal(server, { sessionId, blockId: shellBlockId });
+    const written = await callTool(tools.tools, "rex_terminals_writeLine", {
+      sessionId: `block:${uuid}`,
+      blockId: shellBlockId,
+      text: "ls",
+    });
+    // The reference went through target.resolve, and the call itself used the resolved session.
+    expect(server.requestsFor("target.resolve").at(-1)?.payload).toEqual({
+      kinds: ["block"],
+      queries: [`block:${uuid}`],
+    });
+    expect(fieldOf(written.structuredContent, "markId")).toMatch(/^mark-\d+$/);
+    expect(server.requestsFor("com.superlogical.terminal.write").at(-1)?.payload).toMatchObject({
+      session_id: sessionId,
+      block_id: shellBlockId,
+    });
+  });
+
+  test("a block reference that no longer resolves fails instead of typing somewhere else", async () => {
+    const before = server.requests().length;
+    server.handle("target.resolve", () => Effect.succeed({ results: [] }));
+    try {
+      const error = await rejection(
+        callTool(tools.tools, "rex_terminals_writeLine", {
+          sessionId: `block:${uuid}`,
+          blockId: shellBlockId,
+          text: "rm -rf build",
+        }),
+      );
+      expect(error.tag).toBe("RexUnresolvedBlockError");
+      // Nothing was typed: the failed resolution suppresses the call instead of falling back.
+      expect(
+        server
+          .requests()
+          .slice(before)
+          .map((request) => request.method),
+      ).toEqual(["target.resolve"]);
+    } finally {
+      // Restore only this method: re-registering everything would clobber the scripted terminals.
+      const documented = exampleFor.get("target.resolve")?.response_example;
+      server.handle("target.resolve", () => Effect.succeed(concrete(documented)));
+    }
+  });
+
   test("writeLine returns a mark; waitForOutput since it matches only what the command printed", async () => {
     const shell = { sessionId, blockId: shellBlockId };
     const terminal = startRexTestTerminal(server, shell, { content: "$ pnpm test\npassed\n$ " });
@@ -612,11 +680,11 @@ describe("rex codemode tools", () => {
   });
 });
 
-test("a missing server rejects with the SDK's connection error, and the runtime recovers", async () => {
+test("a missing server leaves a block-only session null and rejects operations with the SDK's connection error", async () => {
   const { tools, runtime } = registerRexCodemodeTools(
     { registerTool: () => undefined, on: () => undefined },
     {
-      here: { sessionId: null, blockId: null },
+      here: { sessionId: null, blockId },
       makeLayer: () =>
         Layer.fresh(
           rexSdkLayerFromOptions({
@@ -627,6 +695,8 @@ test("a missing server rejects with the SDK's connection error, and the runtime 
     },
   );
   try {
+    const search = await callTool(tools, REX_SEARCH_TOOL_NAME, {});
+    expect(fieldOf(search.structuredContent, "here")).toEqual({ sessionId: null, blockId });
     const error = await rejection(callTool(tools, "rex_server_status", {}));
     expect(error.tag).toMatch(/^RexConnection/);
   } finally {
@@ -641,5 +711,6 @@ test("tools register only inside Rex unless forced", () => {
   expect(shouldRegisterRexTools({ PI_REX_CODEMODE: "1" })).toBe(true);
   expect(shouldRegisterRexTools({ REX_SESSION: sessionId, PI_REX_CODEMODE: "0" })).toBe(false);
   expect(rexHereFromEnv({ REX_SESSION: sessionId, REX_BLOCK: blockId })).toEqual(here);
+  expect(rexHereFromEnv({ REX_BLOCK: blockId })).toEqual({ sessionId: null, blockId });
   expect(rexHereFromEnv({})).toEqual({ sessionId: null, blockId: null });
 });

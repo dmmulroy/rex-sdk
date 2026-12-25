@@ -3,8 +3,8 @@
  * first operation call, so pi's startup never loads the SDK, Effect, or the wire schemas.
  */
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import type { Layer } from "effect";
-import { rexSdkLayerFromOptions, type RexSdk } from "../src/index.ts";
+import { Cause, Effect, Option, type Layer } from "effect";
+import { RexConfigurationError, RexSdk, rexSdkLayerFromOptions } from "../src/index.ts";
 import { rexToolOperations, type RexToolOperation } from "./rex-tool-operations.ts";
 import {
   makeRexToolProgram,
@@ -30,6 +30,35 @@ const operationsByName = new Map<string, RexToolOperation>(
 
 function paramsObject(params: unknown): { readonly [key: string]: unknown } {
   return typeof params === "object" && params !== null ? { ...params } : {};
+}
+
+/** How long `rex_search` waits for the server to say which session holds pi's block. */
+const HERE_LOOKUP_TIMEOUT = "2 seconds";
+
+/**
+ * The session that holds a block, or null when it can't be found for any reason: `rex_search` uses
+ * it, and discovery must work without a server.
+ */
+export async function findRexSessionForBlock(
+  runtime: RexToolRuntime,
+  blockId: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const exit = await runtime.run(
+    Effect.gen(function* () {
+      const rex = yield* RexSdk;
+      return yield* rex.targets.sessionForBlock(rex.ids.block(blockId), {
+        timeout: HERE_LOOKUP_TIMEOUT,
+      });
+    }),
+    signal,
+  );
+  if (exit._tag === "Success") return Option.getOrNull(exit.value);
+  // As below: only a cached configuration failure needs a rebuild. Disposing for any other failure
+  // would interrupt calls that share the runtime.
+  const error = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(error) && error.value instanceof RexConfigurationError) await runtime.dispose();
+  return null;
 }
 
 /** Runs the operation `name` (such as `terminals_writeLine`) on the shared runtime. */

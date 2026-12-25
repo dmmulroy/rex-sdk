@@ -16,7 +16,7 @@ export const REX_SEARCH_TOOL_NAME = "rex_search";
 export const rexToolInstructions = `Find tools: rex_search({ query, namespace?, limit? }) → describeTool(name) for the signature → tools.<name>(args). Names mirror rex-sdk: rex_<sdkNamespace>_<method>, such as rex_terminals_writeLine.
 Keep discovery out of your context: search, describe, and call in one script, and return only the result you need.
 Terms: a session is a workspace, a window is a tab, a block is a pane (a terminal is a block), a layer is a floating pane, a client is a Rex app or tool connected to the server.
-Where you are: rex_search({}) returns here: { sessionId, blockId }, the session and terminal block pi runs in (null outside Rex). Nothing defaults to them: pass IDs explicitly.
+Where you are: rex_search({}) returns here: { sessionId, blockId }, the session and terminal block pi runs in (null outside Rex). Nothing defaults to them: pass IDs explicitly. A sessionId field also accepts a full block ID, meaning the session that holds that block.
 Loop: rex_sessions_view({ sessionId }) → pick IDs → write → wait → read.
 Run a command: rex_blocks_splitBeside({ sessionId, anchorId: blockId, placement: "right" }) for a fresh terminal (its blockIds), then const { markId } = rex_terminals_writeLine({ sessionId, blockId, text: "pnpm test" }), then rex_terminals_waitForOutput({ sessionId, blockId, since: markId, match: { type: "regex", value: "passed|failed" }, timeoutMs: 120000 }). With since, only what the command prints counts: not earlier output, not the typed command line. Then rex_terminals_readTail({ sessionId, blockId }) for context. For output with no line to match, use rex_terminals_waitForQuiet({ sessionId, blockId, quietForMs: 2000, timeoutMs }).
 Run a program to completion: create the block with layout { _tag: "Terminal", options: { command: ["pnpm", "test"], cwd } }, then rex_terminals_waitForExit.
@@ -42,7 +42,10 @@ export interface RexSearchNamespace {
   readonly tools: number;
 }
 
-/** The session and block pi runs in, from `REX_SESSION` and `REX_BLOCK`. */
+/**
+ * The session and block pi runs in, from `REX_SESSION` and `REX_BLOCK`. Current Rex versions set
+ * only `REX_BLOCK`, so `rex_search({})` asks the server for the session that holds it.
+ */
 export interface RexSearchHere {
   readonly sessionId: string | null;
   readonly blockId: string | null;
@@ -233,10 +236,15 @@ export function runRexSearch(
   };
 }
 
-/** The listed entry point: searches the deferred Rex tools without touching the Rex server. */
+/** Whether a `rex_search` call returns the table of contents, the only result that has `here`. */
+export function isRexSearchContents(params: unknown): boolean {
+  const { query, namespace } = readSearchInput(params);
+  return searchWordsOf(query ?? "").length === 0 && !namespace?.trim();
+}
+
+/** The listed entry point: searches the deferred Rex tools through `call`. */
 export function toRexSearchToolDefinition(
-  operations: readonly RexSearchableTool[],
-  here: RexSearchHere,
+  call: (params: unknown, signal?: AbortSignal) => Promise<AgentToolResult<undefined>>,
 ): Omit<ToolDefinition<TSchema, undefined>, "namespace"> {
   return {
     name: REX_SEARCH_TOOL_NAME,
@@ -247,6 +255,6 @@ export function toRexSearchToolDefinition(
     outputSchema: rexSearchOutput,
     exposure: "codemode",
     annotations: { readOnlyHint: true, openWorldHint: false },
-    execute: async (_toolCallId, params) => runRexSearch(operations, params, here),
+    execute: (_toolCallId, params, signal) => call(params, signal),
   };
 }
